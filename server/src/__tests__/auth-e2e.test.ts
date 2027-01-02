@@ -59,6 +59,8 @@ describe.runIf(local(api) && local(process.env.DATABASE_URL))('access tokens', (
     expect(refreshed.status).toBe(200);
     const second = sessionCookie(refreshed);
     expect(second !== first).toBe(true);
+    // The old cookie is good for half a minute more, in case the answer got lost (media-requests-e2e)
+    await getDatabase().query("UPDATE sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE refresh_token = $1", [first.split('=')[1]]);
     expect((await call('/auth/refresh', undefined, undefined, first)).status).toBe(401);
     const signedIn = await login.json() as Account;
     const renewed = await refreshed.json() as TokenResponse;

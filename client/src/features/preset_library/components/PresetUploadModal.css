@@ -13,7 +13,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 2000;
+    z-index: 10000; /* as the other windows, so the sign-in window can open over it */
 }
 
 .preset-upload-modal {
@@ -166,4 +166,15 @@
             rgba(138, 43, 226, 0.25) 100%);
     box-shadow: 0 0 30px rgba(0, 255, 255, 0.3);
     transform: translateY(-1px);
+}
+
+.preset-upload-modal-error {
+    margin: 0;
+    font-size: 13px;
+    color: var(--zenith-error);
+}
+
+.preset-upload-modal-actions button:disabled {
+    opacity: 0.55;
+    cursor: default;
 }

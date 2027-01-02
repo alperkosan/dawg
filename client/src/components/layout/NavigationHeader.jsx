@@ -29,11 +29,11 @@ export default function NavigationHeader({
 }) {
   const { pathname, search } = useLocation();
   const session = useSessions(s => s.session);
-  const { isAuthenticated, user, isGuest } = useAuthStore();
+  const { isAuthenticated, user, isGuest, signInOpen, setSignInOpen } = useAuthStore();
   const { t } = useLocale();
   const volume = usePlaybackStore(s => s.listeningVolume);
   const typing = usePlaybackStore((s) => s.keyboardPianoMode);
-  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const isMember = isAuthenticated && !isGuest;
   const inStudio = pathname.startsWith('/daw');
@@ -47,6 +47,8 @@ export default function NavigationHeader({
   ];
 
   const handleLogout = async () => {
+    if (leaving) return;
+    setLeaving(true); // a last save may take a moment
     await authService.logout();
     sessionStorage.removeItem('user-has-chosen');
     window.location.href = '/';
@@ -132,16 +134,16 @@ export default function NavigationHeader({
         <SettingsMenu inStudio={inStudio} />
         {isAuthenticated ? (
           <>
-            <span className="app-header__user" title={userName}>{userName}</span>
-            <button type="button" className="app-header__icon" onClick={handleLogout} title={t('nav.logout')} aria-label={t('nav.logout')}>
+            <span className="app-header__user" title={userName} role={leaving ? 'status' : undefined}>{leaving ? t('auth.signingOut') : userName}</span>
+            <button type="button" className="app-header__icon" onClick={handleLogout} disabled={leaving} title={t('nav.logout')} aria-label={t('nav.logout')}>
               <LogOut size={16} />
             </button>
           </>
         ) : isGuest ? (
-          <button type="button" className="app-header__sign-in" onClick={() => setShowAuthModal(true)}>{t('nav.signIn')}</button>
+          <button type="button" className="app-header__sign-in" onClick={() => setSignInOpen(true)}>{t('nav.signIn')}</button>
         ) : null}
       </div>
-      <QuickAuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} onSuccess={() => setShowAuthModal(false)} />
+      <QuickAuthModal isOpen={signInOpen} onClose={() => setSignInOpen(false)} />
     </header>
   );
 }

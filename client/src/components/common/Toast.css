@@ -6,7 +6,7 @@
   position: fixed;
   top: 72px;
   right: 16px;
-  z-index: 10000;
+  z-index: 10070; /* above the windows, whose failures it tells */
   display: flex;
   flex-direction: column;
   gap: 8px;

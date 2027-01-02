@@ -4,11 +4,54 @@
  */
 
 import { getDatabase } from './database.js';
-import { NotFoundError, BadRequestError, ConflictError } from '../utils/errors.js';
+import { ConflictError, NotFoundError } from '../utils/errors.js';
 import { storageService } from './storage.js';
 import { logger } from '../utils/logger.js';
 import type { SystemAsset, SystemAssetPack, SystemAssetCategory } from '../types/index.js';
 import crypto from 'crypto';
+
+function toPack(row: any): SystemAssetPack {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    description: row.description,
+    coverImageUrl: row.cover_image_url,
+    isFree: row.is_free,
+    price: row.price ? parseFloat(row.price) : undefined,
+    currency: row.currency || 'USD',
+    categoryId: row.category_id,
+    tags: row.tags || [],
+    assetCount: parseInt(row.asset_count) || 0,
+    downloadCount: parseInt(row.download_count) || 0,
+    isActive: row.is_active,
+    isFeatured: row.is_featured,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+// Counted, not read from asset_count: its trigger misses a sound that moves in from or out to no pack at all
+const PACK_COLUMNS = `id, name, slug, description, cover_image_url, is_free, price, currency, category_id, tags,
+  (SELECT COUNT(*) FROM system_assets a WHERE a.pack_id = system_asset_packs.id) AS asset_count, download_count,
+  is_active, is_featured, created_by, created_at, updated_at`;
+
+/** Writes the given fields of one row and leaves the others as they are. */
+async function updateRow(table: string, id: string, columns: Record<string, string>, updates: Record<string, unknown>): Promise<void> {
+  const names = Object.keys(columns).filter((name) => updates[name] !== undefined);
+  if (!names.length) return;
+  await getDatabase().query(
+    `UPDATE ${table} SET ${names.map((name, i) => `${columns[name]} = $${i + 2}`).join(', ')}, updated_at = NOW() WHERE id = $1`,
+    [id, ...names.map((name) => updates[name])]
+  );
+}
+
+/** A slug belongs to one row; the unique index has the last word. */
+const slugTaken = (error: { code?: string }) => {
+  if (error.code !== '23505') throw error;
+  throw new ConflictError('This slug is already in use', 'SLUG_TAKEN');
+};
 
 export const systemAssetsService = {
   /**
@@ -321,11 +364,7 @@ export const systemAssetsService = {
     logger.info({ categoryId, isFree, isActive, isFeatured, limit, offset }, '📦 [SERVICE] listPacks called with params');
 
     let query = `
-      SELECT 
-        id, name, slug, description, cover_image_url,
-        is_free, price, currency, category_id, tags,
-        asset_count, download_count,
-        is_active, is_featured, created_by, created_at, updated_at
+      SELECT ${PACK_COLUMNS}
       FROM system_asset_packs
       WHERE 1=1
     `;
@@ -404,25 +443,7 @@ export const systemAssetsService = {
       sampleRows: result.rows.slice(0, 3).map(r => ({ id: r.id, name: r.name, isActive: r.is_active })) 
     }, '📦 [SERVICE] Query result');
 
-    const packs: SystemAssetPack[] = result.rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      slug: row.slug,
-      description: row.description,
-      coverImageUrl: row.cover_image_url,
-      isFree: row.is_free,
-      price: row.price ? parseFloat(row.price) : undefined,
-      currency: row.currency || 'USD',
-      categoryId: row.category_id,
-      tags: row.tags || [],
-      assetCount: parseInt(row.asset_count) || 0,
-      downloadCount: parseInt(row.download_count) || 0,
-      isActive: row.is_active,
-      isFeatured: row.is_featured,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+    const packs = result.rows.map(toPack);
 
     return { packs, total };
   },
@@ -463,12 +484,7 @@ export const systemAssetsService = {
   async getPackById(packId: string): Promise<SystemAssetPack | null> {
     const db = getDatabase();
     const result = await db.query(
-      `SELECT id, name, slug, description, cover_image_url,
-              is_free, price, currency, category_id, tags,
-              asset_count, download_count,
-              is_active, is_featured, created_by, created_at, updated_at
-       FROM system_asset_packs
-       WHERE id = $1`,
+      `SELECT ${PACK_COLUMNS} FROM system_asset_packs WHERE id = $1`,
       [packId]
     );
 
@@ -476,26 +492,7 @@ export const systemAssetsService = {
       return null;
     }
 
-    const row = result.rows[0];
-    return {
-      id: row.id,
-      name: row.name,
-      slug: row.slug,
-      description: row.description,
-      coverImageUrl: row.cover_image_url,
-      isFree: row.is_free,
-      price: row.price ? parseFloat(row.price) : undefined,
-      currency: row.currency || 'USD',
-      categoryId: row.category_id,
-      tags: row.tags || [],
-      assetCount: parseInt(row.asset_count) || 0,
-      downloadCount: parseInt(row.download_count) || 0,
-      isActive: row.is_active,
-      isFeatured: row.is_featured,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
+    return toPack(result.rows[0]);
   },
 
   /**
@@ -564,11 +561,11 @@ export const systemAssetsService = {
       id?: string;
       name: string;
       filename: string;
-      description?: string;
+      description?: string | null;
       categoryId?: string;
       packId?: string;
-      bpm?: number;
-      keySignature?: string;
+      bpm?: number | null;
+      keySignature?: string | null;
       tags?: string[];
       isPremium?: boolean;
       isFeatured?: boolean;
@@ -639,112 +636,27 @@ export const systemAssetsService = {
   /**
    * Update system asset (admin)
    */
-  async updateAsset(
-    assetId: string,
-    updates: {
-      name?: string;
-      description?: string;
-      categoryId?: string;
-      packId?: string;
-      bpm?: number;
-      keySignature?: string;
-      tags?: string[];
-      isActive?: boolean;
-      isPremium?: boolean;
-      isFeatured?: boolean;
-      sortOrder?: number;
-    }
-  ): Promise<SystemAsset> {
-    const db = getDatabase();
-
-    // Build dynamic update query
-    const updateFields: string[] = [];
-    const updateValues: any[] = [];
-    let paramIndex = 1;
-
-    if (updates.name !== undefined) {
-      updateFields.push(`name = $${paramIndex}`);
-      updateValues.push(updates.name);
-      paramIndex++;
-    }
-    if (updates.description !== undefined) {
-      updateFields.push(`description = $${paramIndex}`);
-      updateValues.push(updates.description);
-      paramIndex++;
-    }
-    if (updates.categoryId !== undefined) {
-      updateFields.push(`category_id = $${paramIndex}`);
-      updateValues.push(updates.categoryId || null);
-      paramIndex++;
-    }
-    if (updates.packId !== undefined) {
-      updateFields.push(`pack_id = $${paramIndex}`);
-      updateValues.push(updates.packId || null);
-      paramIndex++;
-      
-      // Update pack_name if packId changed
-      if (updates.packId) {
-        const packResult = await db.query('SELECT name FROM system_asset_packs WHERE id = $1', [updates.packId]);
-        const packName = packResult.rows[0]?.name;
-        if (packName) {
-          updateFields.push(`pack_name = $${paramIndex}`);
-          updateValues.push(packName);
-          paramIndex++;
-        }
-      } else {
-        updateFields.push(`pack_name = $${paramIndex}`);
-        updateValues.push(null);
-        paramIndex++;
-      }
-    }
-    if (updates.bpm !== undefined) {
-      updateFields.push(`bpm = $${paramIndex}`);
-      updateValues.push(updates.bpm || null);
-      paramIndex++;
-    }
-    if (updates.keySignature !== undefined) {
-      updateFields.push(`key_signature = $${paramIndex}`);
-      updateValues.push(updates.keySignature || null);
-      paramIndex++;
-    }
-    if (updates.tags !== undefined) {
-      updateFields.push(`tags = $${paramIndex}`);
-      updateValues.push(updates.tags);
-      paramIndex++;
-    }
-    if (updates.isActive !== undefined) {
-      updateFields.push(`is_active = $${paramIndex}`);
-      updateValues.push(updates.isActive);
-      paramIndex++;
-    }
-    if (updates.isPremium !== undefined) {
-      updateFields.push(`is_premium = $${paramIndex}`);
-      updateValues.push(updates.isPremium);
-      paramIndex++;
-    }
-    if (updates.isFeatured !== undefined) {
-      updateFields.push(`is_featured = $${paramIndex}`);
-      updateValues.push(updates.isFeatured);
-      paramIndex++;
-    }
-    if (updates.sortOrder !== undefined) {
-      updateFields.push(`sort_order = $${paramIndex}`);
-      updateValues.push(updates.sortOrder);
-      paramIndex++;
-    }
-
-    if (updateFields.length === 0) {
-      return this.getAssetById(assetId);
-    }
-
-    updateFields.push(`updated_at = NOW()`);
-    updateValues.push(assetId);
-
-    await db.query(
-      `UPDATE system_assets SET ${updateFields.join(', ')} WHERE id = $${paramIndex}`,
-      updateValues
-    );
-
+  async updateAsset(assetId: string, updates: Record<string, unknown>): Promise<SystemAsset> {
+    const { categoryId, packId } = updates;
+    const packName = packId ? (await this.getPackById(packId as string))?.name : null;
+    await updateRow('system_assets', assetId, {
+      name: 'name',
+      description: 'description',
+      categoryId: 'category_id',
+      packId: 'pack_id',
+      packName: 'pack_name',
+      bpm: 'bpm',
+      keySignature: 'key_signature',
+      tags: 'tags',
+      isActive: 'is_active',
+      isPremium: 'is_premium',
+      isFeatured: 'is_featured',
+      sortOrder: 'sort_order',
+    }, {
+      ...updates,
+      ...(categoryId !== undefined && { categoryId: categoryId || null }),
+      ...(packId !== undefined && { packId: packId || null, packName }),
+    });
     return this.getAssetById(assetId);
   },
 
@@ -774,12 +686,12 @@ export const systemAssetsService = {
     packData: {
       name: string;
       slug: string;
-      description?: string;
-      coverImageUrl?: string;
+      description?: string | null;
+      coverImageUrl?: string | null;
       isFree?: boolean;
-      price?: number;
+      price?: number | null;
       currency?: string;
-      categoryId?: string;
+      categoryId?: string | null;
       tags?: string[];
       isFeatured?: boolean;
     }
@@ -793,13 +705,12 @@ export const systemAssetsService = {
     );
     
     if (existingPack.rows.length > 0) {
-      throw new ConflictError(`Pack with slug "${packData.slug}" already exists. Please use a different slug.`);
+      throw new ConflictError('This slug is already in use', 'SLUG_TAKEN');
     }
     
     const packId = crypto.randomUUID();
 
-    try {
-      await db.query(
+    await db.query(
         `INSERT INTO system_asset_packs (
           id, name, slug, description, cover_image_url,
           is_free, price, currency, category_id, tags,
@@ -812,7 +723,6 @@ export const systemAssetsService = {
           packData.description || null,
           packData.coverImageUrl || null,
           packData.isFree !== undefined ? packData.isFree : true,
-          // ✅ FIX: Ensure isActive defaults to true for new packs
           packData.price || null,
           packData.currency || 'USD',
           packData.categoryId || null,
@@ -821,185 +731,55 @@ export const systemAssetsService = {
           packData.isFeatured || false,
           userId,
         ]
-      );
-    } catch (error: any) {
-      // ✅ FIX: Handle unique constraint violation (fallback if pre-check missed it)
-      if (error.code === '23505' && (error.constraint === 'system_asset_packs_slug_key' || error.constraint?.includes('slug'))) {
-        throw new ConflictError(`Pack with slug "${packData.slug}" already exists. Please use a different slug.`);
-      }
-      throw error;
-    }
+      ).catch(slugTaken);
 
     const result = await db.query('SELECT * FROM system_asset_packs WHERE id = $1', [packId]);
-    const row = result.rows[0];
-
-    return {
-      id: row.id,
-      name: row.name,
-      slug: row.slug,
-      description: row.description,
-      coverImageUrl: row.cover_image_url,
-      isFree: row.is_free,
-      price: row.price ? parseFloat(row.price) : undefined,
-      currency: row.currency || 'USD',
-      categoryId: row.category_id,
-      tags: row.tags || [],
-      assetCount: 0,
-      downloadCount: parseInt(row.download_count) || 0,
-      isActive: row.is_active,
-      isFeatured: row.is_featured,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
+    return toPack(result.rows[0]);
   },
 
   /**
    * Update pack (admin)
    */
-  async updatePack(
-    packId: string,
-    updates: {
-      name?: string;
-      description?: string;
-      coverImageUrl?: string;
-      isFree?: boolean;
-      price?: number;
-      currency?: string;
-      categoryId?: string;
-      tags?: string[];
-      isActive?: boolean;
-      isFeatured?: boolean;
+  async updatePack(packId: string, updates: Record<string, unknown>): Promise<SystemAssetPack> {
+    await updateRow('system_asset_packs', packId, {
+      name: 'name',
+      slug: 'slug',
+      description: 'description',
+      coverImageUrl: 'cover_image_url',
+      isFree: 'is_free',
+      price: 'price',
+      currency: 'currency',
+      categoryId: 'category_id',
+      tags: 'tags',
+      isActive: 'is_active',
+      isFeatured: 'is_featured',
+    }, updates.categoryId === '' ? { ...updates, categoryId: null } : updates).catch(slugTaken);
+    // The sounds carry the name of their pack with them
+    if (updates.name) {
+      await getDatabase().query('UPDATE system_assets SET pack_name = $2 WHERE pack_id = $1 AND pack_name IS DISTINCT FROM $2', [packId, updates.name]);
     }
-  ): Promise<SystemAssetPack> {
-    const db = getDatabase();
-
-    const updateFields: string[] = [];
-    const updateValues: any[] = [];
-    let paramIndex = 1;
-
-    if (updates.name !== undefined) {
-      updateFields.push(`name = $${paramIndex}`);
-      updateValues.push(updates.name);
-      paramIndex++;
-    }
-    if (updates.description !== undefined) {
-      updateFields.push(`description = $${paramIndex}`);
-      updateValues.push(updates.description);
-      paramIndex++;
-    }
-    if (updates.coverImageUrl !== undefined) {
-      updateFields.push(`cover_image_url = $${paramIndex}`);
-      updateValues.push(updates.coverImageUrl);
-      paramIndex++;
-    }
-    if (updates.isFree !== undefined) {
-      updateFields.push(`is_free = $${paramIndex}`);
-      updateValues.push(updates.isFree);
-      paramIndex++;
-    }
-    if (updates.price !== undefined) {
-      updateFields.push(`price = $${paramIndex}`);
-      updateValues.push(updates.price);
-      paramIndex++;
-    }
-    if (updates.currency !== undefined) {
-      updateFields.push(`currency = $${paramIndex}`);
-      updateValues.push(updates.currency);
-      paramIndex++;
-    }
-    if (updates.categoryId !== undefined) {
-      updateFields.push(`category_id = $${paramIndex}`);
-      updateValues.push(updates.categoryId || null);
-      paramIndex++;
-    }
-    if (updates.tags !== undefined) {
-      updateFields.push(`tags = $${paramIndex}`);
-      updateValues.push(updates.tags);
-      paramIndex++;
-    }
-    if (updates.isActive !== undefined) {
-      updateFields.push(`is_active = $${paramIndex}`);
-      updateValues.push(updates.isActive);
-      paramIndex++;
-    }
-    if (updates.isFeatured !== undefined) {
-      updateFields.push(`is_featured = $${paramIndex}`);
-      updateValues.push(updates.isFeatured);
-      paramIndex++;
-    }
-
-    if (updateFields.length === 0) {
-      const result = await db.query('SELECT * FROM system_asset_packs WHERE id = $1', [packId]);
-      const row = result.rows[0];
-      return {
-        id: row.id,
-        name: row.name,
-        slug: row.slug,
-        description: row.description,
-        coverImageUrl: row.cover_image_url,
-        isFree: row.is_free,
-        price: row.price ? parseFloat(row.price) : undefined,
-        currency: row.currency || 'USD',
-        categoryId: row.category_id,
-        tags: row.tags || [],
-        assetCount: parseInt(row.asset_count) || 0,
-        downloadCount: parseInt(row.download_count) || 0,
-        isActive: row.is_active,
-        isFeatured: row.is_featured,
-        createdBy: row.created_by,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
-    }
-
-    updateFields.push(`updated_at = NOW()`);
-    updateValues.push(packId);
-
-    await db.query(
-      `UPDATE system_asset_packs SET ${updateFields.join(', ')} WHERE id = $${paramIndex}`,
-      updateValues
-    );
-
-    const result = await db.query('SELECT * FROM system_asset_packs WHERE id = $1', [packId]);
-    const row = result.rows[0];
-
-    return {
-      id: row.id,
-      name: row.name,
-      slug: row.slug,
-      description: row.description,
-      coverImageUrl: row.cover_image_url,
-      isFree: row.is_free,
-      price: row.price ? parseFloat(row.price) : undefined,
-      currency: row.currency || 'USD',
-      categoryId: row.category_id,
-      tags: row.tags || [],
-      assetCount: parseInt(row.asset_count) || 0,
-      downloadCount: parseInt(row.download_count) || 0,
-      isActive: row.is_active,
-      isFeatured: row.is_featured,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
+    const pack = await this.getPackById(packId);
+    if (!pack) throw new NotFoundError('Pack not found');
+    return pack;
   },
 
   /**
-   * Delete pack (admin)
+   * Delete packs (admin). One that still holds sounds stays.
    */
-  async deletePack(packId: string): Promise<void> {
+  async deletePacks(ids: string[]): Promise<{ done: string[]; failed: { id: string; code: 'PACK_NOT_EMPTY' | 'NOT_FOUND' }[] }> {
     const db = getDatabase();
-
-    // Check if pack has assets
-    const assetsResult = await db.query('SELECT COUNT(*) FROM system_assets WHERE pack_id = $1', [packId]);
-    const assetCount = parseInt(assetsResult.rows[0].count);
-
-    if (assetCount > 0) {
-      throw new BadRequestError(`Cannot delete pack with ${assetCount} assets. Remove assets first.`);
-    }
-
-    await db.query('DELETE FROM system_asset_packs WHERE id = $1', [packId]);
+    const { rows } = await db.query<{ id: string }>(
+      `DELETE FROM system_asset_packs p WHERE p.id = ANY($1::uuid[])
+         AND NOT EXISTS (SELECT 1 FROM system_assets a WHERE a.pack_id = p.id) RETURNING p.id`,
+      [ids]
+    );
+    const done = rows.map((row) => row.id);
+    const { rows: kept } = await db.query<{ id: string }>('SELECT id FROM system_asset_packs WHERE id = ANY($1::uuid[])', [ids]);
+    const full = new Set(kept.map((row) => row.id));
+    return {
+      done,
+      failed: ids.filter((id) => !done.includes(id)).map((id) => ({ id, code: full.has(id) ? 'PACK_NOT_EMPTY' : 'NOT_FOUND' })),
+    };
   },
 
   /**
@@ -1007,45 +787,11 @@ export const systemAssetsService = {
    */
   async updateCategory(
     categoryId: string,
-    updates: {
-      name?: string;
-      slug?: string;
-      description?: string;
-    }
+    updates: Record<string, unknown>
   ): Promise<SystemAssetCategory> {
-    const db = getDatabase();
-    const existing = await this.getCategoryById(categoryId);
-    if (!existing) {
-      throw new NotFoundError('Category not found');
-    }
-
-    const fields: string[] = [];
-    const values: any[] = [];
-    let idx = 1;
-
-    if (updates.name !== undefined) {
-      fields.push(`name = $${idx++}`);
-      values.push(updates.name);
-    }
-    if (updates.slug !== undefined) {
-      fields.push(`slug = $${idx++}`);
-      values.push(updates.slug);
-    }
-    if (updates.description !== undefined) {
-      fields.push(`description = $${idx++}`);
-      values.push(updates.description);
-    }
-
-    if (fields.length > 0) {
-      fields.push('updated_at = NOW()');
-      values.push(categoryId);
-      await db.query(
-        `UPDATE system_asset_categories SET ${fields.join(', ')} WHERE id = $${idx}`,
-        values
-      );
-    }
-
-    return (await this.getCategoryById(categoryId))!;
+    await updateRow('system_asset_categories', categoryId, { name: 'name', slug: 'slug', description: 'description' }, updates).catch(slugTaken);
+    const category = await this.getCategoryById(categoryId);
+    if (!category) throw new NotFoundError('Category not found');
+    return category;
   },
 };
-

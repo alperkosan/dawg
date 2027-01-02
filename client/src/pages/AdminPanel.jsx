@@ -7,7 +7,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useAuthStore } from '../store/useAuthStore';
 import { useLocale } from '../store/useLocaleStore';
 import { useOpenStudio } from '@/hooks/useOpenStudio';
-import { apiClient } from '../services/api';
+import { apiClient, failureReason } from '../services/api';
 import DawgLogo from '../components/common/DawgLogo';
 import ConfirmationModal from '../components/common/ConfirmationModal';
 import {
@@ -31,9 +31,25 @@ import {
   Download,
   Star,
   ExternalLink,
+  AlertCircle,
   Loader2,
 } from 'lucide-react';
 import './AdminPanel.css';
+
+/** Deletes what is asked for in one request, and says what stayed: { done, failed: [{ id, code }] } */
+const DELETE = {
+  assets: async ([id]) => {
+    await apiClient.deleteSystemAsset(id);
+    return { done: [id], failed: [] };
+  },
+  packs: (ids) => apiClient.deleteSystemPacks(ids),
+  presets: (ids) => apiClient.deletePresets(ids),
+  projects: (ids) => apiClient.changeProjects('trash', ids),
+};
+const DELETE_TEXT = { assets: 'Asset', packs: 'Pack', presets: 'Preset', projects: 'Project' };
+
+const slugOf = (name) => name.toLowerCase().replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 export default function AdminPanel() {
   const { isAuthenticated, user } = useAuthStore();
@@ -46,7 +62,9 @@ export default function AdminPanel() {
   const [categories, setCategories] = useState([]);
   const [projects, setProjects] = useState([]);
   const [presets, setPresets] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const question = useRef(0); // only the answer for the tab that is open counts
   const [searchQuery, setSearchQuery] = useState('');
 
   const [selectedAsset, setSelectedAsset] = useState(null);
@@ -66,16 +84,11 @@ export default function AdminPanel() {
   const [showPackEditModal, setShowPackEditModal] = useState(false);
   const [showCategoryEditModal, setShowCategoryEditModal] = useState(false);
   const [showProjectEditModal, setShowProjectEditModal] = useState(false);
-
-  const [confirmationModal, setConfirmationModal] = useState({
-    isOpen: false,
-    title: '',
-    message: '',
-    confirmText: 'Onayla',
-    cancelText: 'Vazgeç',
-    variant: 'default',
-    onConfirm: null,
-  });
+  // One window is open at a time
+  const [isSaving, setIsSaving] = useState(false);
+  const [formError, setFormError] = useState(null);
+  const [deleting, setDeleting] = useState(null); // { kind, items: [{ id, name, foreign }], busy, error }
+  const [changing, setChanging] = useState(null); // id of the project whose visibility changes
 
   const loadCategories = useCallback(async () => {
     try {
@@ -88,7 +101,7 @@ export default function AdminPanel() {
 
   const loadPacks = useCallback(async () => {
     try {
-      const response = await apiClient.listSystemPacks({ limit: 100 });
+      const response = await apiClient.listSystemPacks({ limit: 1000 });
       setPacks(response.packs || []);
     } catch (error) {
       console.error('Failed to load packs:', error);
@@ -96,28 +109,26 @@ export default function AdminPanel() {
   }, []);
 
   const loadData = useCallback(async (tab = activeTab) => {
+    const mine = ++question.current;
     setIsLoading(true);
+    setLoadError(null);
     try {
       if (tab === 'assets') {
-        const response = await apiClient.listSystemAssets({ limit: 1000 });
-        setAssets(response.assets || []);
+        setAssets((await apiClient.listSystemAssets({ limit: 1000 })).assets || []);
       } else if (tab === 'packs') {
-        const response = await apiClient.listSystemPacks({ limit: 100 });
-        setPacks(response.packs || []);
+        setPacks((await apiClient.listSystemPacks({ limit: 1000 })).packs || []);
       } else if (tab === 'categories') {
-        const response = await apiClient.listSystemCategories();
-        setCategories(response.categories || []);
+        setCategories((await apiClient.listSystemCategories()).categories || []);
       } else if (tab === 'projects') {
-        const response = await apiClient.getProjects({ limit: 1000 });
-        setProjects(response.projects || []);
+        setProjects((await apiClient.getProjects({ limit: 1000 }, { suppressToasts: true })).projects || []);
       } else if (tab === 'presets') {
-        const response = await apiClient.getPresets({ limit: 200 });
-        setPresets(response.presets || []);
+        setPresets((await apiClient.getPresets({ limit: 1000 })).presets || []);
       }
     } catch (error) {
       console.error('Failed to load admin data:', error);
+      if (mine === question.current) setLoadError(failureReason(error));
     } finally {
-      setIsLoading(false);
+      if (mine === question.current) setIsLoading(false);
     }
   }, [activeTab]);
 
@@ -185,6 +196,7 @@ export default function AdminPanel() {
   const handleUpload = async (file, metadata) => {
     setIsUploading(true);
     setUploadProgress(0);
+    setFormError(null);
     try {
       const { uploadFile: uploadFileService, UploadType } = await import('@/lib/services/uploadService.js');
       const asset = await uploadFileService(file, {
@@ -193,150 +205,91 @@ export default function AdminPanel() {
         onProgress: (progress) => setUploadProgress(progress),
       });
 
-      apiClient.showToast(
-        locale === 'tr' ? `"${asset.name}" yüklendi` : `Asset "${asset.name}" uploaded`,
-        'success',
-        3000
-      );
-      await loadData('assets');
+      apiClient.showToast(t('admin.uploaded', { name: asset.name }), 'success');
       setShowUploadModal(false);
+      loadData('assets');
     } catch (error) {
       console.error('Upload failed:', error);
-      apiClient.showToast(`${locale === 'tr' ? 'Yükleme hatası' : 'Upload failed'}: ${error.message}`, 'error', 5000);
+      setFormError(`${t('admin.uploadFailed')}: ${failureReason(error)}`);
     } finally {
       setIsUploading(false);
       setUploadProgress(0);
     }
   };
 
-  const handleDeleteAsset = (assetId) => {
-    setConfirmationModal({
-      isOpen: true,
-      title: locale === 'tr' ? 'Sesi Sil' : 'Delete Asset',
-      message: locale === 'tr' ? 'Bu sistem sesini silmek istediğine emin misin?' : 'Are you sure you want to delete this asset?',
-      confirmText: t('projects.delete'),
-      cancelText: t('projects.cancel'),
-      variant: 'danger',
-      onConfirm: async () => {
-        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
-        try {
-          await apiClient.deleteSystemAsset(assetId);
-          await loadData('assets');
-        } catch (error) {
-          console.error('Delete asset failed:', error);
-        }
-      },
-    });
+  const open = (show) => {
+    setFormError(null);
+    show(true);
+  };
+  const close = (show) => { if (!isSaving) show(false); };
+
+  /** Saves a form. Its window stays, with what was written, until the server has it. */
+  const save = async (tab, name, job, show, told = 'admin.saved') => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setFormError(null);
+    try {
+      await job();
+      show(false);
+      apiClient.showToast(t(told, { name }), 'success');
+      loadData(tab);
+    } catch (error) {
+      console.error('Save failed:', error);
+      setFormError(`${t('admin.saveFailed')}: ${failureReason(error)}`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+  const form = { busy: isSaving, error: formError };
+
+  const askToDelete = (kind, rows) => {
+    if (!rows.length) return;
+    setDeleting({ kind, items: rows.map((row) => ({ id: row.id, name: row.name || row.title || t('projects.untitled'), foreign: row.userId && row.userId !== user.id })) });
+  };
+  const deletes = `admin.delete${DELETE_TEXT[deleting?.kind || 'assets']}${deleting?.items.length > 1 ? 's' : ''}`;
+
+  const handleDelete = async () => {
+    const { kind, items } = deleting;
+    setDeleting({ kind, items, busy: true });
+    let result;
+    try {
+      result = await DELETE[kind](items.map((item) => item.id));
+    } catch (error) {
+      if (error.status !== 404) {
+        setDeleting({ kind, items, error: t('admin.leftOne', { reason: failureReason(error) }) });
+        return;
+      }
+      result = { done: [], failed: [] }; // gone already is as good as deleted
+    }
+    // A project of somebody else that stays has not gone anywhere: an admin may not delete it
+    const left = result.failed
+      .map(({ id, code }) => ({ ...items.find((item) => item.id === id), code }))
+      .filter((item) => item.code !== 'NOT_FOUND' || (kind === 'projects' && item.foreign));
+    const stays = new Set(left.map((item) => item.id));
+    const gone = new Set(items.map((item) => item.id).filter((id) => !stays.has(id)));
+    const without = (rows) => rows.filter((row) => !gone.has(row.id));
+    ({ assets: setAssets, packs: setPacks, presets: setPresets, projects: setProjects })[kind](without);
+    ({ packs: setSelectedPacks, presets: setSelectedPresets, projects: setSelectedProjects })[kind]?.((ids) => new Set([...ids].filter((id) => !gone.has(id))));
+
+    if (left.length) {
+      const reason = [...new Set(left.map(({ code }) => failureReason({ code, status: 403 })))].join(', ');
+      setDeleting({ kind, items: left, error: t(gone.size ? 'admin.leftMany' : 'admin.leftOne', { done: gone.size, left: left.length, reason }) });
+      return;
+    }
+    setDeleting(null);
+    apiClient.showToast(t(items.length > 1 ? 'admin.deletedMany' : 'admin.deletedOne', { name: items[0].name, n: items.length }), 'success');
   };
 
-  const handleDeletePack = (packId) => {
-    setConfirmationModal({
-      isOpen: true,
-      title: locale === 'tr' ? 'Paketi Sil' : 'Delete Pack',
-      message: locale === 'tr' ? 'Bu paketi silmek istediğine emin misin? Bu işlem geri alınamaz.' : 'Delete this pack? This action cannot be undone.',
-      confirmText: t('projects.delete'),
-      cancelText: t('projects.cancel'),
-      variant: 'danger',
-      onConfirm: async () => {
-        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
-        try {
-          await apiClient.deleteSystemPack(packId);
-          await loadData('packs');
-        } catch (error) {
-          console.error('Delete pack failed:', error);
-        }
-      },
-    });
-  };
-
-  const handleDeleteSelectedPacks = () => {
-    if (selectedPacks.size === 0) return;
-    const ids = Array.from(selectedPacks);
-    setConfirmationModal({
-      isOpen: true,
-      title: locale === 'tr' ? 'Seçili Paketleri Sil' : 'Delete Packs',
-      message: locale === 'tr' ? `${ids.length} paket kalıcı olarak silinecek.` : `Delete ${ids.length} pack(s)?`,
-      confirmText: t('projects.delete'),
-      cancelText: t('projects.cancel'),
-      variant: 'danger',
-      onConfirm: async () => {
-        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
-        try {
-          await Promise.all(ids.map((id) => apiClient.deleteSystemPack(id)));
-          setSelectedPacks(new Set());
-          await loadData('packs');
-        } catch (error) {
-          console.error('Batch delete packs failed:', error);
-        }
-      },
-    });
-  };
-
-  const handleDeletePreset = (presetId) => {
-    const preset = presets.find((p) => p.id === presetId);
-    setConfirmationModal({
-      isOpen: true,
-      title: locale === 'tr' ? 'Preseti Sil' : 'Delete Preset',
-      message: locale === 'tr' ? `"${preset?.name || 'Bu preset'}" silinecek.` : `Delete "${preset?.name || 'this preset'}"?`,
-      confirmText: t('projects.delete'),
-      cancelText: t('projects.cancel'),
-      variant: 'danger',
-      onConfirm: async () => {
-        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
-        try {
-          await apiClient.deletePresetAdmin(presetId);
-          await loadData('presets');
-        } catch (error) {
-          console.error('Delete preset failed:', error);
-        }
-      },
-    });
-  };
-
-  const handleDeleteSelectedPresets = () => {
-    if (selectedPresets.size === 0) return;
-    const ids = Array.from(selectedPresets);
-    setConfirmationModal({
-      isOpen: true,
-      title: locale === 'tr' ? 'Seçili Presetleri Sil' : 'Delete Presets',
-      message: locale === 'tr' ? `${ids.length} preset kalıcı olarak silinecek.` : `Delete ${ids.length} preset(s)?`,
-      confirmText: t('projects.delete'),
-      cancelText: t('projects.cancel'),
-      variant: 'danger',
-      onConfirm: async () => {
-        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
-        try {
-          await Promise.all(ids.map((id) => apiClient.deletePresetAdmin(id)));
-          setSelectedPresets(new Set());
-          await loadData('presets');
-        } catch (error) {
-          console.error('Batch delete presets failed:', error);
-        }
-      },
-    });
-  };
-
-  const handleDeleteSelectedProjects = () => {
-    if (selectedProjects.size === 0) return;
-    const ids = Array.from(selectedProjects);
-    setConfirmationModal({
-      isOpen: true,
-      title: t('projects.deleteSelected'),
-      message: locale === 'tr' ? `${ids.length} proje kalıcı olarak silinecek.` : `Delete ${ids.length} project(s)?`,
-      confirmText: t('projects.delete'),
-      cancelText: t('projects.cancel'),
-      variant: 'danger',
-      onConfirm: async () => {
-        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
-        try {
-          await Promise.all(ids.map((id) => apiClient.deleteProject(id)));
-          setSelectedProjects(new Set());
-          await loadData('projects');
-        } catch (error) {
-          console.error('Batch delete projects failed:', error);
-        }
-      },
-    });
+  const changeVisibility = async (project) => {
+    setChanging(project.id);
+    try {
+      const { project: now } = await apiClient.updateProject(project.id, { isPublic: !project.isPublic });
+      setProjects((all) => all.map((p) => (p.id === project.id ? { ...p, isPublic: now?.isPublic ?? !project.isPublic } : p)));
+    } catch {
+      apiClient.showToast(t('admin.visibilityFailed'), 'error');
+    } finally {
+      setChanging(null);
+    }
   };
 
   if (!isAdmin) {
@@ -359,6 +312,17 @@ export default function AdminPanel() {
     { id: 'projects', label: t('admin.tabProjects'), icon: FileText, count: projects.length },
     { id: 'presets', label: t('admin.tabPresets'), icon: Sliders, count: presets.length },
   ];
+
+  const failed = (
+    <div className="admin-panel__state" role="alert">
+      <AlertCircle size={24} />
+      <p>{t('admin.loadFailed')}: {loadError}</p>
+      <button type="button" className="admin-panel__button" onClick={() => loadData(activeTab)}>
+        <RefreshCw size={14} />
+        <span>{t('admin.retry')}</span>
+      </button>
+    </div>
+  );
 
   return (
     <div className="admin-panel">
@@ -416,6 +380,9 @@ export default function AdminPanel() {
 
       <div className="admin-panel__scroll">
       <main className="admin-panel__content">
+        {loadError && tabs.find((tab) => tab.id === activeTab).count > 0 && (
+          <p className="admin-modal__error" role="alert">{t('admin.loadFailed')}: {loadError}</p>
+        )}
         {/* ASSETS TAB */}
         {activeTab === 'assets' && (
           <section className="admin-panel__section">
@@ -437,15 +404,15 @@ export default function AdminPanel() {
               <button
                 type="button"
                 className="admin-panel__button admin-panel__button--primary"
-                onClick={() => setShowUploadModal(true)}
+                onClick={() => open(setShowUploadModal)}
               >
                 <Upload size={14} />
                 <span>{t('admin.uploadAsset')}</span>
               </button>
             </div>
 
-            {isLoading ? (
-              <div className="admin-panel__state">
+            {loadError && assets.length === 0 ? failed : isLoading && assets.length === 0 ? (
+              <div className="admin-panel__state" role="status">
                 <Loader2 size={20} className="admin-spin" />
                 <span>{t('admin.loading')}</span>
               </div>
@@ -503,7 +470,7 @@ export default function AdminPanel() {
                               className="admin-panel__action-btn"
                               onClick={() => {
                                 setSelectedAsset(asset);
-                                setShowEditModal(true);
+                                open(setShowEditModal);
                               }}
                               title={t('projects.edit')}
                             >
@@ -512,7 +479,7 @@ export default function AdminPanel() {
                             <button
                               type="button"
                               className="admin-panel__action-btn admin-panel__action-btn--danger"
-                              onClick={() => handleDeleteAsset(asset.id)}
+                              onClick={() => askToDelete('assets', [asset])}
                               title={t('projects.delete')}
                             >
                               <Trash2 size={14} />
@@ -535,7 +502,7 @@ export default function AdminPanel() {
               <button
                 type="button"
                 className="admin-panel__button admin-panel__button--primary"
-                onClick={() => setShowPackModal(true)}
+                onClick={() => open(setShowPackModal)}
               >
                 <Plus size={14} />
                 <span>{t('admin.createPack')}</span>
@@ -558,7 +525,7 @@ export default function AdminPanel() {
                   <button
                     type="button"
                     className="admin-panel__button admin-panel__button--danger"
-                    onClick={handleDeleteSelectedPacks}
+                    onClick={() => askToDelete('packs', packs.filter((p) => selectedPacks.has(p.id)))}
                   >
                     <Trash2 size={14} />
                     <span>
@@ -569,8 +536,8 @@ export default function AdminPanel() {
               </div>
             </div>
 
-            {isLoading ? (
-              <div className="admin-panel__state">
+            {loadError && packs.length === 0 ? failed : isLoading && packs.length === 0 ? (
+              <div className="admin-panel__state" role="status">
                 <Loader2 size={20} className="admin-spin" />
                 <span>{t('admin.loading')}</span>
               </div>
@@ -610,7 +577,7 @@ export default function AdminPanel() {
                       <p className="admin-panel__pack-description">{pack.description || t('admin.noDesc')}</p>
                       <div className="admin-panel__pack-stats">
                         <span>{pack.assetCount || 0} {t('admin.tabAssets').toLowerCase()}</span>
-                        <span>{pack.isFree ? t('admin.free') : `$${pack.price}`}</span>
+                        <span>{pack.isFree ? t('admin.free') : pack.price ? `$${pack.price}` : '—'}</span>
                       </div>
                       <div className="admin-panel__pack-actions">
                         <button
@@ -618,7 +585,7 @@ export default function AdminPanel() {
                           className="admin-panel__button admin-panel__button--small"
                           onClick={() => {
                             setSelectedPack(pack);
-                            setShowPackEditModal(true);
+                            open(setShowPackEditModal);
                           }}
                         >
                           <Edit size={13} />
@@ -627,7 +594,7 @@ export default function AdminPanel() {
                         <button
                           type="button"
                           className="admin-panel__button admin-panel__button--small admin-panel__button--danger"
-                          onClick={() => handleDeletePack(pack.id)}
+                          onClick={() => askToDelete('packs', [pack])}
                         >
                           <Trash2 size={13} />
                           <span>{t('projects.delete')}</span>
@@ -644,8 +611,8 @@ export default function AdminPanel() {
         {/* CATEGORIES TAB */}
         {activeTab === 'categories' && (
           <section className="admin-panel__section">
-            {isLoading ? (
-              <div className="admin-panel__state">
+            {loadError && categories.length === 0 ? failed : isLoading && categories.length === 0 ? (
+              <div className="admin-panel__state" role="status">
                 <Loader2 size={20} className="admin-spin" />
                 <span>{t('admin.loading')}</span>
               </div>
@@ -670,7 +637,7 @@ export default function AdminPanel() {
                       className="admin-panel__button admin-panel__button--small"
                       onClick={() => {
                         setSelectedCategory(category);
-                        setShowCategoryEditModal(true);
+                        open(setShowCategoryEditModal);
                       }}
                     >
                       <Edit size={13} />
@@ -707,7 +674,7 @@ export default function AdminPanel() {
                   <button
                     type="button"
                     className="admin-panel__button admin-panel__button--danger"
-                    onClick={handleDeleteSelectedProjects}
+                    onClick={() => askToDelete('projects', projects.filter((p) => selectedProjects.has(p.id)))}
                   >
                     <Trash2 size={14} />
                     <span>
@@ -718,8 +685,8 @@ export default function AdminPanel() {
               </div>
             </div>
 
-            {isLoading ? (
-              <div className="admin-panel__state">
+            {loadError && projects.length === 0 ? failed : isLoading && projects.length === 0 ? (
+              <div className="admin-panel__state" role="status">
                 <Loader2 size={20} className="admin-spin" />
                 <span>{t('admin.loading')}</span>
               </div>
@@ -838,24 +805,18 @@ export default function AdminPanel() {
                             <button
                               type="button"
                               className="admin-panel__action-btn"
-                              onClick={async () => {
-                                try {
-                                  await apiClient.updateProject(project.id, { isPublic: !project.isPublic });
-                                  await loadData('projects');
-                                } catch (err) {
-                                  console.error('Failed to toggle project visibility:', err);
-                                }
-                              }}
+                              disabled={changing === project.id}
+                              onClick={() => changeVisibility(project)}
                               title={project.isPublic ? t('admin.makePrivate') : t('admin.makePublic')}
                             >
-                              {project.isPublic ? <Lock size={14} /> : <Globe size={14} />}
+                              {changing === project.id ? <Loader2 size={14} className="admin-spin" /> : project.isPublic ? <Lock size={14} /> : <Globe size={14} />}
                             </button>
                             <button
                               type="button"
                               className="admin-panel__action-btn"
                               onClick={() => {
                                 setSelectedProject(project);
-                                setShowProjectEditModal(true);
+                                open(setShowProjectEditModal);
                               }}
                               title={t('admin.editProject')}
                             >
@@ -864,28 +825,7 @@ export default function AdminPanel() {
                             <button
                               type="button"
                               className="admin-panel__action-btn admin-panel__action-btn--danger"
-                              onClick={() => {
-                                setConfirmationModal({
-                                  isOpen: true,
-                                  title: t('projects.deleteTitle'),
-                                  message:
-                                    locale === 'tr'
-                                      ? `"${project.title || t('projects.untitled')}" kalıcı olarak silinecek.`
-                                      : `Delete "${project.title || t('projects.untitled')}"?`,
-                                  confirmText: t('projects.delete'),
-                                  cancelText: t('projects.cancel'),
-                                  variant: 'danger',
-                                  onConfirm: async () => {
-                                    setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
-                                    try {
-                                      await apiClient.deleteProject(project.id);
-                                      await loadData('projects');
-                                    } catch (err) {
-                                      console.error('Delete project failed:', err);
-                                    }
-                                  },
-                                });
-                              }}
+                              onClick={() => askToDelete('projects', [project])}
                               title={t('projects.delete')}
                             >
                               <Trash2 size={14} />
@@ -925,7 +865,7 @@ export default function AdminPanel() {
                   <button
                     type="button"
                     className="admin-panel__button admin-panel__button--danger"
-                    onClick={handleDeleteSelectedPresets}
+                    onClick={() => askToDelete('presets', presets.filter((p) => selectedPresets.has(p.id)))}
                   >
                     <Trash2 size={14} />
                     <span>
@@ -936,8 +876,8 @@ export default function AdminPanel() {
               </div>
             </div>
 
-            {isLoading ? (
-              <div className="admin-panel__state">
+            {loadError && presets.length === 0 ? failed : isLoading && presets.length === 0 ? (
+              <div className="admin-panel__state" role="status">
                 <Loader2 size={20} className="admin-spin" />
                 <span>{t('admin.loading')}</span>
               </div>
@@ -1019,7 +959,7 @@ export default function AdminPanel() {
                             </span>
                             <span>
                               <Star size={12} />
-                              {typeof preset.ratingAvg === 'number' ? preset.ratingAvg.toFixed(1) : '—'}
+                              {preset.ratingCount ? Number(preset.ratingAvg).toFixed(1) : '—'}
                             </span>
                           </div>
                         </td>
@@ -1031,7 +971,7 @@ export default function AdminPanel() {
                             <button
                               type="button"
                               className="admin-panel__action-btn admin-panel__action-btn--danger"
-                              onClick={() => handleDeletePreset(preset.id)}
+                              onClick={() => askToDelete('presets', [preset])}
                               title={t('projects.delete')}
                             >
                               <Trash2 size={14} />
@@ -1054,11 +994,8 @@ export default function AdminPanel() {
         <AssetUploadModal
           categories={categories}
           packs={packs}
-          onClose={() => {
-            setShowUploadModal(false);
-            setUploadProgress(0);
-            setIsUploading(false);
-          }}
+          error={formError}
+          onClose={() => { if (!isUploading) setShowUploadModal(false); }}
           onUpload={handleUpload}
           uploadProgress={uploadProgress}
           isUploading={isUploading}
@@ -1071,20 +1008,9 @@ export default function AdminPanel() {
           asset={selectedAsset}
           categories={categories}
           packs={packs}
-          onClose={() => {
-            setShowEditModal(false);
-            setSelectedAsset(null);
-          }}
-          onSave={async (updates) => {
-            try {
-              await apiClient.updateSystemAsset(selectedAsset.id, updates);
-              await loadData('assets');
-              setShowEditModal(false);
-              setSelectedAsset(null);
-            } catch (error) {
-              console.error('Update asset failed:', error);
-            }
-          }}
+          onClose={() => close(setShowEditModal)}
+          {...form}
+          onSave={(updates) => save('assets', updates.name, () => apiClient.updateSystemAsset(selectedAsset.id, updates), setShowEditModal)}
           t={t}
         />
       )}
@@ -1092,16 +1018,9 @@ export default function AdminPanel() {
       {showPackModal && (
         <PackModal
           categories={categories}
-          onClose={() => setShowPackModal(false)}
-          onSave={async (packData) => {
-            try {
-              await apiClient.createSystemPack(packData);
-              setShowPackModal(false);
-              await loadData('packs');
-            } catch (error) {
-              console.error('Pack creation failed:', error);
-            }
-          }}
+          onClose={() => close(setShowPackModal)}
+          {...form}
+          onSave={(pack) => save('packs', pack.name, () => apiClient.createSystemPack(pack), setShowPackModal, 'admin.created')}
           t={t}
         />
       )}
@@ -1110,20 +1029,9 @@ export default function AdminPanel() {
         <PackEditModal
           pack={selectedPack}
           categories={categories}
-          onClose={() => {
-            setShowPackEditModal(false);
-            setSelectedPack(null);
-          }}
-          onSave={async (packData) => {
-            try {
-              await apiClient.updateSystemPack(selectedPack.id, packData);
-              await loadData('packs');
-              setShowPackEditModal(false);
-              setSelectedPack(null);
-            } catch (error) {
-              console.error('Update pack failed:', error);
-            }
-          }}
+          onClose={() => close(setShowPackEditModal)}
+          {...form}
+          onSave={(pack) => save('packs', pack.name, () => apiClient.updateSystemPack(selectedPack.id, pack), setShowPackEditModal)}
           t={t}
         />
       )}
@@ -1131,21 +1039,9 @@ export default function AdminPanel() {
       {showCategoryEditModal && selectedCategory && (
         <CategoryEditModal
           category={selectedCategory}
-          onClose={() => {
-            setShowCategoryEditModal(false);
-            setSelectedCategory(null);
-          }}
-          onSave={async (categoryData) => {
-            try {
-              await apiClient.updateSystemCategory(selectedCategory.id, categoryData);
-              await loadCategories();
-              setShowCategoryEditModal(false);
-              setSelectedCategory(null);
-              apiClient.showToast(locale === 'tr' ? 'Kategori güncellendi' : 'Category updated', 'success', 3000);
-            } catch (error) {
-              console.error('Update category failed:', error);
-            }
-          }}
+          onClose={() => close(setShowCategoryEditModal)}
+          {...form}
+          onSave={(category) => save('categories', category.name, () => apiClient.updateSystemCategory(selectedCategory.id, category), setShowCategoryEditModal)}
           t={t}
         />
       )}
@@ -1153,40 +1049,49 @@ export default function AdminPanel() {
       {showProjectEditModal && selectedProject && (
         <AdminProjectEditModal
           project={selectedProject}
-          onClose={() => {
-            setShowProjectEditModal(false);
-            setSelectedProject(null);
-          }}
-          onSave={async (updates) => {
-            try {
-              await apiClient.updateProject(selectedProject.id, updates);
-              await loadData('projects');
-              setShowProjectEditModal(false);
-              setSelectedProject(null);
-              apiClient.showToast(locale === 'tr' ? 'Proje güncellendi' : 'Project updated', 'success', 3000);
-            } catch (error) {
-              console.error('Update project failed:', error);
-            }
-          }}
+          onClose={() => close(setShowProjectEditModal)}
+          {...form}
+          onSave={(updates) => save('projects', updates.title, () => apiClient.updateProject(selectedProject.id, updates, { suppressToasts: true }), setShowProjectEditModal)}
           t={t}
         />
       )}
 
       <ConfirmationModal
-        isOpen={confirmationModal.isOpen}
-        title={confirmationModal.title}
-        message={confirmationModal.message}
-        confirmText={confirmationModal.confirmText}
-        cancelText={confirmationModal.cancelText}
-        variant={confirmationModal.variant}
-        onConfirm={confirmationModal.onConfirm}
-        onCancel={() => setConfirmationModal((prev) => ({ ...prev, isOpen: false }))}
+        isOpen={Boolean(deleting)}
+        variant="danger"
+        title={t(deletes)}
+        message={t(`${deletes}Text`, { name: deleting?.items[0].name, n: deleting?.items.length })}
+        confirmText={t('projects.delete')}
+        cancelText={t('projects.cancel')}
+        busy={deleting?.busy}
+        busyText={t(deleting?.items.length > 1 ? 'admin.deletingMany' : 'admin.deleting', { n: deleting?.items.length })}
+        error={deleting?.error}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleting(null)}
       />
     </div>
   );
 }
 
-function AdminProjectEditModal({ project, onClose, onSave, t }) {
+/** The foot of every form here: why it was not saved, and the buttons */
+function FormEnd({ busy, error, label, busyLabel, onClose, disabled, t }) {
+  return (
+    <>
+      {error && !busy && <p className="admin-modal__error" role="alert">{error}</p>}
+      <div className="admin-modal__actions">
+        <button type="button" className="admin-panel__button" onClick={onClose} disabled={busy}>
+          {t('projects.cancel')}
+        </button>
+        <button type="submit" className="admin-panel__button admin-panel__button--primary" disabled={busy || disabled}>
+          {busy && <Loader2 size={14} className="admin-spin" />}
+          {t(busy ? busyLabel || 'admin.saving' : label || 'projects.save')}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function AdminProjectEditModal({ project, onClose, onSave, busy, error, t }) {
   const [formData, setFormData] = useState({
     title: project.title || '',
     description: project.description || '',
@@ -1201,9 +1106,9 @@ function AdminProjectEditModal({ project, onClose, onSave, t }) {
     if (!formData.title.trim()) return;
     onSave({
       title: formData.title.trim(),
-      description: formData.description.trim() || undefined,
+      description: formData.description.trim() || null,
       bpm: formData.bpm ? parseFloat(formData.bpm) : undefined,
-      keySignature: formData.keySignature.trim() || undefined,
+      keySignature: formData.keySignature.trim() || null,
       isPublic: formData.isPublic,
       isUnlisted: formData.isUnlisted,
     });
@@ -1223,7 +1128,7 @@ function AdminProjectEditModal({ project, onClose, onSave, t }) {
             <label>{t('projects.fieldTitle')} *</label>
             <input
               type="text"
-              value={formData.title}
+              value={formData.title} maxLength={255}
               onChange={(e) => setFormData({ ...formData, title: e.target.value })}
               required
             />
@@ -1252,7 +1157,7 @@ function AdminProjectEditModal({ project, onClose, onSave, t }) {
               <label>{t('projects.fieldKey')}</label>
               <input
                 type="text"
-                value={formData.keySignature}
+                value={formData.keySignature} maxLength={10}
                 onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })}
               />
             </div>
@@ -1275,21 +1180,14 @@ function AdminProjectEditModal({ project, onClose, onSave, t }) {
               <span>{t('projects.unlisted')}</span>
             </label>
           </div>
-          <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose}>
-              {t('projects.cancel')}
-            </button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary">
-              {t('projects.save')}
-            </button>
-          </div>
+          <FormEnd busy={busy} error={error} onClose={onClose} t={t} />
         </form>
       </div>
     </div>
   );
 }
 
-function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress = 0, isUploading = false, t }) {
+function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress = 0, isUploading = false, error, t }) {
   const [formData, setFormData] = useState({
     name: '',
     description: '',
@@ -1308,7 +1206,7 @@ function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!file || !formData.name) return;
+    if (!file || !formData.name.trim()) return;
     const tags = formData.tags
       ? formData.tags.split(',').map((s) => s.trim()).filter(Boolean)
       : [];
@@ -1368,10 +1266,10 @@ function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress
           </div>
 
           <div className="admin-modal__field">
-            <label>Ad *</label>
+            <label>{t('admin.name')} *</label>
             <input
               type="text"
-              value={formData.name}
+              value={formData.name} maxLength={255}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               required
             />
@@ -1411,7 +1309,7 @@ function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress
             </div>
             <div className="admin-modal__field">
               <label>{t('projects.fieldKey')}</label>
-              <input type="text" value={formData.keySignature} onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })} />
+              <input type="text" value={formData.keySignature} maxLength={10} onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })} />
             </div>
           </div>
           <div className="admin-modal__row">
@@ -1434,21 +1332,14 @@ function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress
             </div>
           )}
 
-          <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose} disabled={isUploading}>
-              {t('projects.cancel')}
-            </button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary" disabled={isUploading || !file}>
-              {t('admin.uploadAsset')}
-            </button>
-          </div>
+          <FormEnd busy={isUploading} error={error} label="admin.uploadAsset" busyLabel="admin.uploading" disabled={!file || !formData.name.trim()} onClose={onClose} t={t} />
         </form>
       </div>
     </div>
   );
 }
 
-function AssetEditModal({ asset, categories, packs, onClose, onSave, t }) {
+function AssetEditModal({ asset, categories, packs, onClose, onSave, busy, error, t }) {
   const [formData, setFormData] = useState({
     name: asset.name,
     description: asset.description || '',
@@ -1467,10 +1358,11 @@ function AssetEditModal({ asset, categories, packs, onClose, onSave, t }) {
     onSave({
       name: formData.name,
       description: formData.description,
-      categoryId: formData.categoryId || undefined,
-      packId: formData.packId || undefined,
-      bpm: formData.bpm ? parseInt(formData.bpm, 10) : undefined,
-      keySignature: formData.keySignature || undefined,
+      // null clears what was there
+      categoryId: formData.categoryId || null,
+      packId: formData.packId || null,
+      bpm: formData.bpm ? parseInt(formData.bpm, 10) : null,
+      keySignature: formData.keySignature.trim() || null,
       tags: formData.tags ? formData.tags.split(',').map((s) => s.trim()).filter(Boolean) : [],
       isActive: formData.isActive,
       isPremium: formData.isPremium,
@@ -1489,8 +1381,8 @@ function AssetEditModal({ asset, categories, packs, onClose, onSave, t }) {
         </div>
         <form className="admin-modal__form" onSubmit={handleSubmit}>
           <div className="admin-modal__field">
-            <label>Ad *</label>
-            <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
+            <label>{t('admin.name')} *</label>
+            <input type="text" value={formData.name} maxLength={255} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
           </div>
           <div className="admin-modal__field">
             <label>{t('projects.fieldDesc')}</label>
@@ -1523,7 +1415,7 @@ function AssetEditModal({ asset, categories, packs, onClose, onSave, t }) {
             </div>
             <div className="admin-modal__field">
               <label>{t('projects.fieldKey')}</label>
-              <input type="text" value={formData.keySignature} onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })} />
+              <input type="text" value={formData.keySignature} maxLength={10} onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })} />
             </div>
           </div>
           <div className="admin-modal__row">
@@ -1536,17 +1428,14 @@ function AssetEditModal({ asset, categories, packs, onClose, onSave, t }) {
               <span>Premium</span>
             </label>
           </div>
-          <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose}>{t('projects.cancel')}</button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary">{t('projects.save')}</button>
-          </div>
+          <FormEnd busy={busy} error={error} onClose={onClose} t={t} />
         </form>
       </div>
     </div>
   );
 }
 
-function PackModal({ categories, onClose, onSave, t }) {
+function PackModal({ categories, onClose, onSave, busy, error, t }) {
   const [formData, setFormData] = useState({
     name: '',
     slug: '',
@@ -1581,16 +1470,17 @@ function PackModal({ categories, onClose, onSave, t }) {
         <form className="admin-modal__form" onSubmit={handleSubmit}>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Ad *</label>
+              <label>{t('admin.name')} *</label>
               <input
                 type="text"
-                value={formData.name}
+                value={formData.name} maxLength={255}
                 onChange={(e) => {
                   const name = e.target.value;
                   setFormData((prev) => ({
                     ...prev,
                     name,
-                    slug: prev.slug ? prev.slug : name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+                    // Follows the name until somebody writes one of their own
+                    slug: prev.slug === slugOf(prev.name) ? slugOf(name) : prev.slug,
                   }));
                 }}
                 required
@@ -1600,8 +1490,10 @@ function PackModal({ categories, onClose, onSave, t }) {
               <label>Slug *</label>
               <input
                 type="text"
-                value={formData.slug}
+                value={formData.slug} maxLength={255}
                 onChange={(e) => setFormData({ ...formData, slug: e.target.value.toLowerCase().replace(/\s+/g, '-') })}
+                pattern="[a-zA-Z0-9\-]+"
+                title={t('admin.dashes')}
                 required
               />
             </div>
@@ -1625,17 +1517,14 @@ function PackModal({ categories, onClose, onSave, t }) {
               <span>{t('admin.free')}</span>
             </label>
           </div>
-          <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose}>{t('projects.cancel')}</button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary">{t('admin.createPack')}</button>
-          </div>
+          <FormEnd busy={busy} error={error} label="admin.createPack" onClose={onClose} t={t} />
         </form>
       </div>
     </div>
   );
 }
 
-function PackEditModal({ pack, categories, onClose, onSave, t }) {
+function PackEditModal({ pack, categories, onClose, onSave, busy, error, t }) {
   const [formData, setFormData] = useState({
     name: pack.name || '',
     slug: pack.slug || '',
@@ -1670,12 +1559,12 @@ function PackEditModal({ pack, categories, onClose, onSave, t }) {
         <form className="admin-modal__form" onSubmit={handleSubmit}>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Ad *</label>
-              <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
+              <label>{t('admin.name')} *</label>
+              <input type="text" value={formData.name} maxLength={255} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
             </div>
             <div className="admin-modal__field">
               <label>Slug *</label>
-              <input type="text" value={formData.slug} onChange={(e) => setFormData({ ...formData, slug: e.target.value })} required />
+              <input type="text" value={formData.slug} maxLength={255} onChange={(e) => setFormData({ ...formData, slug: e.target.value })} required />
             </div>
           </div>
           <div className="admin-modal__field">
@@ -1697,17 +1586,14 @@ function PackEditModal({ pack, categories, onClose, onSave, t }) {
               <span>{t('admin.active')}</span>
             </label>
           </div>
-          <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose}>{t('projects.cancel')}</button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary">{t('projects.save')}</button>
-          </div>
+          <FormEnd busy={busy} error={error} onClose={onClose} t={t} />
         </form>
       </div>
     </div>
   );
 }
 
-function CategoryEditModal({ category, onClose, onSave, t }) {
+function CategoryEditModal({ category, onClose, onSave, busy, error, t }) {
   const [formData, setFormData] = useState({
     name: category.name || '',
     slug: category.slug || '',
@@ -1732,22 +1618,19 @@ function CategoryEditModal({ category, onClose, onSave, t }) {
         <form className="admin-modal__form" onSubmit={handleSubmit}>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Ad *</label>
-              <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
+              <label>{t('admin.name')} *</label>
+              <input type="text" value={formData.name} maxLength={255} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
             </div>
             <div className="admin-modal__field">
               <label>Slug *</label>
-              <input type="text" value={formData.slug} onChange={(e) => setFormData({ ...formData, slug: e.target.value })} required />
+              <input type="text" value={formData.slug} maxLength={255} onChange={(e) => setFormData({ ...formData, slug: e.target.value })} required />
             </div>
           </div>
           <div className="admin-modal__field">
             <label>{t('projects.fieldDesc')}</label>
             <textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} rows={3} />
           </div>
-          <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose}>{t('projects.cancel')}</button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary">{t('projects.save')}</button>
-          </div>
+          <FormEnd busy={busy} error={error} onClose={onClose} t={t} />
         </form>
       </div>
     </div>

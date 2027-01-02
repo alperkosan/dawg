@@ -2,73 +2,38 @@
  * FollowButton - Follow/Unfollow user button
  */
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState } from 'react';
 import { UserPlus, UserCheck, Loader2 } from 'lucide-react';
-import { interactionService } from '../../services/interactionService';
 import { apiClient } from '@/services/api.js';
-import { useAuthStore } from '@/store/useAuthStore';
+import { askMember, useAuthStore } from '@/store/useAuthStore';
 import { useLocale } from '@/store/useLocaleStore';
+import { useFollows } from '../../hooks/useFollows';
 import './FollowButton.css';
 
 export default function FollowButton({
   userId,
   initialIsFollowing = false,
-  onFollowChange,
   variant = 'default', // 'default' | 'compact' | 'icon'
-  showCount = false,
-  followerCount,
 }) {
-  const { locale, t } = useLocale();
+  const { t } = useLocale();
   const ownId = useAuthStore((state) => state.user?.id);
-  const [isFollowing, setIsFollowing] = useState(initialIsFollowing);
+  const [isFollowing, setIsFollowing] = useFollows(userId, initialIsFollowing);
   const [isLoading, setIsLoading] = useState(false);
-  const [count, setCount] = useState(followerCount || 0);
 
-  const handleToggleFollow = useCallback(async (e) => {
+  const handleToggleFollow = async (e) => {
     e.stopPropagation();
-
-    if (isLoading) return;
-
-    const previousState = isFollowing;
-    const previousCount = count;
-
+    if (isLoading || !askMember()) return;
     setIsFollowing(!isFollowing);
-    if (showCount) {
-      setCount((prev) => (previousState ? prev - 1 : prev + 1));
-    }
     setIsLoading(true);
-
     try {
-      const response = await interactionService.toggleFollow(userId);
-      setIsFollowing(response.isFollowing);
-      if (showCount && response.followerCount !== undefined) {
-        setCount(response.followerCount);
-      }
-      onFollowChange?.(response.isFollowing, response);
-    } catch (error) {
-      setIsFollowing(previousState);
-      if (showCount) {
-        setCount(previousCount);
-      }
-      console.error('Failed to toggle follow:', error);
-      apiClient.showToast(
-        locale === 'tr' ? 'Takip durumu güncellenemedi' : 'Failed to update follow status',
-        'error'
-      );
+      setIsFollowing((await apiClient.setFollowing(userId, !isFollowing)).isFollowing);
+    } catch {
+      setIsFollowing(isFollowing);
+      apiClient.showToast(t('media.followFailed'), 'error');
     } finally {
       setIsLoading(false);
     }
-  }, [userId, isFollowing, isLoading, count, showCount, onFollowChange, locale]);
-
-  useEffect(() => {
-    setIsFollowing(initialIsFollowing);
-  }, [initialIsFollowing]);
-
-  useEffect(() => {
-    if (followerCount !== undefined) {
-      setCount(followerCount);
-    }
-  }, [followerCount]);
+  };
 
   const buttonClass = `follow-button follow-button--${variant} ${isFollowing ? 'following' : ''} ${isLoading ? 'loading' : ''}`;
 
@@ -129,9 +94,6 @@ export default function FollowButton({
         <UserPlus size={14} />
       )}
       <span>{isFollowing ? t('media.following') : t('media.follow')}</span>
-      {showCount && count > 0 && (
-        <span className="follow-button__count">{count}</span>
-      )}
     </button>
   );
 }

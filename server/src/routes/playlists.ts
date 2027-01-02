@@ -42,6 +42,14 @@ export async function playlistRoutes(server: FastifyInstance) {
     return reply.code(201).send({ playlist: { ...result.rows[0], projectCount: 0, hasProject: false } });
   });
 
+  server.patch('/:playlistId', async (request) => {
+    const { playlistId } = z.object({ playlistId: Id }).parse(request.params);
+    const { name } = Name.parse(request.body);
+    await requireOwnPlaylist(playlistId, request.user.userId);
+    await getDatabase().query('UPDATE playlists SET name = $2 WHERE id = $1', [playlistId, name]);
+    return { playlist: { id: playlistId, name } };
+  });
+
   server.delete('/:playlistId', async (request) => {
     const { playlistId } = z.object({ playlistId: Id }).parse(request.params);
     await requireOwnPlaylist(playlistId, request.user.userId);

@@ -55,7 +55,6 @@ export const ENDPOINTS = {
     GET: (id) => `/presets/${id}`,
     UPDATE: (id) => `/presets/${id}`,
     DELETE: (id) => `/presets/${id}`,
-    DELETE_ADMIN: (id) => `/presets/admin/${id}`,
     DOWNLOAD: (id) => `/presets/${id}/download`,
     RATE: (id) => `/presets/${id}/rate`,
     MY_DOWNLOADS: '/presets/downloads/me',
@@ -81,7 +80,7 @@ export function setToastHandler(handler) {
   toastHandler = handler;
 }
 
-let pendingFailure = null; // { reason, timer }
+let pendingFailure = null; // { reason, timer, action }
 function dropPendingFailure() {
   clearTimeout(pendingFailure?.timer);
   pendingFailure = null;
@@ -106,7 +105,8 @@ function serverMessage(response, data) {
   return more && !message.includes(more) ? `${message} (${more})` : message;
 }
 
-const KNOWN_CODES = ['TIMEOUT', 'SESSION_ACTIVE', 'PROJECT_VERSION_CONFLICT', 'PROJECT_TOO_LARGE', 'STORAGE_FULL'];
+const KNOWN_CODES = ['TIMEOUT', 'SESSION_ACTIVE', 'PROJECT_VERSION_CONFLICT', 'PROJECT_TOO_LARGE', 'STORAGE_FULL', 'VALIDATION_ERROR', 'INVALID_ID',
+  'EMAIL_TAKEN', 'USERNAME_TAKEN', 'WRONG_CREDENTIALS', 'ACCOUNT_INACTIVE', 'SLUG_TAKEN', 'PACK_NOT_EMPTY'];
 const KNOWN_STATUS = [401, 403, 404, 413, 429];
 
 /** Why a request failed, in the user's language. */
@@ -114,9 +114,15 @@ export function failureReason(error) {
   if (KNOWN_CODES.includes(error?.code)) return translate(`api.${error.code}`, error.values);
   const status = error?.status;
   if (!status) return translate(error instanceof TypeError ? 'api.offline' : 'api.failed');
+  if (status === 401 && !useAuthStore.getState().user) return translate('api.signIn');
   if (KNOWN_STATUS.includes(status)) return translate(`api.${status}`);
   return status >= 500 ? translate('api.500') : error.message;
 }
+
+/** A button for the message. Signing in right here keeps what is open; signing out first would reload the page. */
+const signInAgain = (error) => (error?.status === 401
+  ? { label: translate('nav.signIn'), onClick: () => useAuthStore.getState().setSignInOpen(true) }
+  : undefined);
 
 class ApiClient {
   constructor() {
@@ -137,22 +143,32 @@ class ApiClient {
     let text = message;
     if (type === 'error' && pendingFailure) {
       if (!text.includes(pendingFailure.reason)) text = `${text}: ${pendingFailure.reason}`;
+      action ||= pendingFailure.action;
       dropPendingFailure();
     }
     toastHandler?.(text, type, duration, action);
+  }
+
+  /**
+   * For work whose requests keep quiet: what could not be done, and why, in one message.
+   * @param {string} what "The comment could not be deleted"
+   */
+  showFailure(what, error) {
+    toastHandler?.(`${what}: ${failureReason(error)}`, 'error', 6000, signInAgain(error));
   }
 
   /** A failure nobody else has told the user about by the time its callers have heard of it. */
   _reportFailure(error) {
     dropPendingFailure();
     const reason = failureReason(error);
-    pendingFailure = { reason, timer: setTimeout(() => { pendingFailure = null; toastHandler?.(reason, 'error', 6000); }, 60) };
+    const action = signInAgain(error);
+    pendingFailure = { reason, action, timer: setTimeout(() => { pendingFailure = null; toastHandler?.(reason, 'error', 6000, action); }, 60) };
   }
 
   /**
    * A new access token for the one the server no longer takes. One request for everybody who
    * waits, and one at a time over all tabs: each renewal uses up the cookie of the one before.
-   * @returns {Promise<string|null>} null: the user has to sign in again
+   * @throws With status 401 the user has to sign in again; anything else is worth another try later
    */
   renewToken(refused) {
     renewing ||= (async () => {
@@ -160,14 +176,18 @@ class ApiClient {
         const { user, accessToken, setUser } = useAuthStore.getState();
         if (accessToken !== refused) return accessToken;
         const stored = storedToken(user?.id);
-        const token = stored && stored !== refused ? stored : (await this.refreshToken()).accessToken;
-        if (token) setUser(user, token);
-        return token || null;
+        if (stored && stored !== refused) {
+          setUser(user, stored);
+          return stored;
+        }
+        const { accessToken: token, userId } = await this.refreshToken();
+        // Somebody else has signed in in this browser. Their token would save this member's work to them.
+        if (userId && user?.id && userId !== user.id) throw Object.assign(new Error('Another member is signed in'), { status: 401 });
+        setUser(user, token);
+        return token;
       };
       try {
         return await (globalThis.navigator?.locks ? navigator.locks.request('dawg-renew-token', renew) : renew());
-      } catch {
-        return null;
       } finally {
         renewing = null;
       }
@@ -198,14 +218,11 @@ class ApiClient {
     } catch (error) {
       let failure = error;
       // The access token lives a day, the session a week: an open tab outlives its token
-      if (error.status === 401 && token && !endpoint.startsWith('/auth/')) {
-        const renewed = await this.renewToken(token);
-        if (renewed) {
-          try {
-            return await this._send(endpoint, method, rest, renewed, timeoutMs);
-          } catch (again) {
-            failure = again;
-          }
+      if (error.status === 401 && token && (endpoint === ENDPOINTS.AUTH.ME || !endpoint.startsWith('/auth/'))) {
+        try {
+          return await this._send(endpoint, method, rest, await this.renewToken(token), timeoutMs);
+        } catch (again) {
+          failure = again;
         }
       }
       // Leaving a room or changing projects intentionally cancels in-flight reads.
@@ -258,11 +275,14 @@ class ApiClient {
     return data;
   }
 
-  // Auth endpoints
+  // Auth endpoints. The forms tell what went wrong themselves; credentials carry the cookie of the session.
   async register(userData) {
-    return this.request('/auth/register', {
+    return this.request(ENDPOINTS.AUTH.REGISTER, {
       method: 'POST',
       body: JSON.stringify(userData),
+      credentials: 'include',
+      suppressToasts: true,
+      timeoutMs: 30_000,
     });
   }
 
@@ -270,14 +290,18 @@ class ApiClient {
     return this.request(ENDPOINTS.AUTH.LOGIN, {
       method: 'POST',
       body: JSON.stringify({ email, password }),
-      credentials: 'include', // For refresh token cookie
+      credentials: 'include',
+      suppressToasts: true,
+      timeoutMs: 30_000,
     });
   }
 
   async refreshToken() {
     return this.request(ENDPOINTS.AUTH.REFRESH, {
       method: 'POST',
-      credentials: 'include', // For refresh token cookie
+      credentials: 'include',
+      suppressToasts: true, // the request that needed it tells
+      timeoutMs: 20_000,
     });
   }
 
@@ -285,11 +309,13 @@ class ApiClient {
     return this.request(ENDPOINTS.AUTH.LOGOUT, {
       method: 'POST',
       credentials: 'include',
+      suppressToasts: true,
+      timeoutMs: 8_000,
     });
   }
 
   async getCurrentUser() {
-    return this.request(ENDPOINTS.AUTH.ME, { suppressToasts: true });
+    return this.request(ENDPOINTS.AUTH.ME, { suppressToasts: true, timeoutMs: 20_000 });
   }
 
   // Project endpoints
@@ -513,6 +539,7 @@ class ApiClient {
   async updateSystemCategory(categoryId, updates) {
     return this.request(`/assets/admin/system/categories/${categoryId}`, {
       method: 'PUT',
+      suppressToasts: true,
       body: JSON.stringify(updates),
     });
   }
@@ -524,9 +551,11 @@ class ApiClient {
     });
   }
 
+  // The upload window shows the failure itself
   async requestSystemAssetUpload(payload) {
     return this.request(`/assets/admin/system/assets/upload/request`, {
       method: 'POST',
+      suppressToasts: true,
       body: JSON.stringify(payload),
     });
   }
@@ -534,6 +563,7 @@ class ApiClient {
   async completeSystemAssetUpload(payload) {
     return this.request(`/assets/admin/system/assets/upload/complete`, {
       method: 'POST',
+      suppressToasts: true,
       body: JSON.stringify(payload),
     });
   }
@@ -541,6 +571,8 @@ class ApiClient {
   // ============================================
   // Media Panel API (Feed, Interactions, Notifications)
   // ============================================
+
+  // The lists say themselves that they could not be loaded, and offer another try
 
   /**
    * Get feed projects
@@ -551,11 +583,12 @@ class ApiClient {
     if (filters.limit) params.append('limit', filters.limit);
     if (filters.sort) params.append('sort', filters.sort);
     if (filters.filter) params.append('filter', filters.filter);
-    if (filters.genre) params.append('genre', filters.genre);
+    if (filters.search) params.append('search', filters.search);
 
     const queryString = params.toString();
     return this.request(`/feed${queryString ? `?${queryString}` : ''}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
@@ -576,15 +609,17 @@ class ApiClient {
 
     return this.request(`/feed/trending?${params.toString()}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
   /**
-   * Like/unlike a project
+   * @param {boolean} liked What the member wants it to be, whatever it is on the server
    */
-  async toggleLike(projectId) {
+  async setLiked(projectId, liked) {
     return this.request(`/interactions/projects/${projectId}/like`, {
       method: 'POST',
+      body: JSON.stringify({ liked }),
     });
   }
 
@@ -613,6 +648,7 @@ class ApiClient {
 
     return this.request(`/interactions/projects/${projectId}/comments?${params.toString()}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
@@ -624,14 +660,14 @@ class ApiClient {
   }
 
   async deleteComment(commentId) {
-    return this.request(`/interactions/comments/${commentId}`, { method: 'DELETE' });
+    return this.request(`/interactions/comments/${commentId}`, { method: 'DELETE', suppressToasts: true, timeoutMs: 30_000 });
   }
 
   /**
-   * The user's own activity: 'liked' | 'commented' | 'shared' | 'remixes' | 'playlisted'
+   * The user's own activity: 'liked' | 'commented' | 'shared' | 'remixes' | 'playlisted' | 'collabs'
    */
   async getInteractions(kind, { page = 1, limit = 20 } = {}) {
-    return this.request(`/interactions/${kind}?page=${page}&limit=${limit}`);
+    return this.request(`/interactions/${kind}?page=${page}&limit=${limit}`, { suppressToasts: true });
   }
 
   async reportProject(projectId, reason) {
@@ -643,11 +679,19 @@ class ApiClient {
 
   // Playlists
   async getPlaylists(projectId) {
-    return this.request(`/playlists${projectId ? `?projectId=${projectId}` : ''}`);
+    return this.request(`/playlists${projectId ? `?projectId=${projectId}` : ''}`, { suppressToasts: true });
   }
 
   async createPlaylist(name) {
     return this.request('/playlists', { method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  async renamePlaylist(playlistId, name) {
+    return this.request(`/playlists/${playlistId}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+  }
+
+  async deletePlaylist(playlistId) {
+    return this.request(`/playlists/${playlistId}`, { method: 'DELETE', suppressToasts: true, timeoutMs: 30_000 });
   }
 
   async setInPlaylist(playlistId, projectId, included) {
@@ -655,11 +699,12 @@ class ApiClient {
   }
 
   /**
-   * Share project
+   * Remembers that the member passed the link on
    */
   async shareProject(projectId, platform = null) {
     return this.request(`/interactions/projects/${projectId}/share`, {
       method: 'POST',
+      suppressToasts: true,
       body: JSON.stringify({ platform }),
     });
   }
@@ -682,11 +727,12 @@ class ApiClient {
   }
 
   /**
-   * Follow/unfollow user
+   * @param {boolean} following What the member wants it to be, whatever it is on the server
    */
-  async toggleFollow(userId) {
+  async setFollowing(userId, following) {
     return this.request(`/interactions/users/${userId}/follow`, {
       method: 'POST',
+      body: JSON.stringify({ following }),
     });
   }
 
@@ -703,6 +749,7 @@ class ApiClient {
     const queryString = params.toString();
     return this.request(`/notifications${queryString ? `?${queryString}` : ''}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
@@ -712,6 +759,7 @@ class ApiClient {
   async markNotificationAsRead(notificationId) {
     return this.request(`/notifications/${notificationId}/read`, {
       method: 'PUT',
+      suppressToasts: true,
     });
   }
 
@@ -730,6 +778,7 @@ class ApiClient {
   async deleteNotification(notificationId) {
     return this.request(`/notifications/${notificationId}`, {
       method: 'DELETE',
+      suppressToasts: true,
     });
   }
 
@@ -759,7 +808,7 @@ class ApiClient {
       Object.entries(params).filter(([, v]) => v != null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
-    return this.request(`${ENDPOINTS.PRESETS.LIST}${queryString ? `?${queryString}` : ''}`);
+    return this.request(`${ENDPOINTS.PRESETS.LIST}${queryString ? `?${queryString}` : ''}`, { suppressToasts: true });
   }
 
   async getMyDownloads(params = {}) {
@@ -768,7 +817,7 @@ class ApiClient {
       Object.entries(params).filter(([, v]) => v != null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
-    return this.request(`${ENDPOINTS.PRESETS.MY_DOWNLOADS}${queryString ? `?${queryString}` : ''}`);
+    return this.request(`${ENDPOINTS.PRESETS.MY_DOWNLOADS}${queryString ? `?${queryString}` : ''}`, { suppressToasts: true });
   }
 
   async downloadPreset(presetId) {
@@ -784,9 +833,12 @@ class ApiClient {
     });
   }
 
+  // These windows show the wait and the failure themselves
   async uploadPreset(presetData) {
     return this.request(ENDPOINTS.PRESETS.CREATE, {
       method: 'POST',
+      suppressToasts: true,
+      timeoutMs: 60_000,
       body: JSON.stringify(presetData),
     });
   }
@@ -794,36 +846,21 @@ class ApiClient {
   async deletePreset(presetId) {
     return this.request(ENDPOINTS.PRESETS.DELETE(presetId), {
       method: 'DELETE',
-    });
-  }
-
-  async deletePresetAdmin(presetId) {
-    return this.request(ENDPOINTS.PRESETS.DELETE_ADMIN(presetId), {
-      method: 'DELETE',
+      suppressToasts: true,
+      timeoutMs: 30_000,
     });
   }
 
   // Admin endpoints
-  async uploadSystemAsset(formData) {
-    const token = this.getToken();
-    return fetch(`${this.baseURL}/admin/system/assets`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-      },
-      body: formData,
-    }).then(async (response) => {
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.error?.message || `Upload failed: ${response.statusText}`);
-      }
-      return response.json();
-    });
+  /** Many presets in one request. @returns {Promise<{ done: string[], failed: { id: string, code: string }[] }>} */
+  async deletePresets(ids) {
+    return this.request('/presets/admin/delete', { method: 'POST', body: JSON.stringify({ ids }), suppressToasts: true, timeoutMs: 30_000 });
   }
 
   async updateSystemAsset(assetId, updates) {
     return this.request(`/admin/system/assets/${assetId}`, {
       method: 'PUT',
+      suppressToasts: true,
       body: JSON.stringify(updates),
     });
   }
@@ -831,12 +868,15 @@ class ApiClient {
   async deleteSystemAsset(assetId) {
     return this.request(`/admin/system/assets/${assetId}`, {
       method: 'DELETE',
+      suppressToasts: true,
+      timeoutMs: 30_000,
     });
   }
 
   async createSystemPack(packData) {
     return this.request(`/assets/admin/system/packs`, {
       method: 'POST',
+      suppressToasts: true,
       body: JSON.stringify(packData),
     });
   }
@@ -844,14 +884,14 @@ class ApiClient {
   async updateSystemPack(packId, updates) {
     return this.request(`/assets/admin/system/packs/${packId}`, {
       method: 'PUT',
+      suppressToasts: true,
       body: JSON.stringify(updates),
     });
   }
 
-  async deleteSystemPack(packId) {
-    return this.request(`/assets/admin/system/packs/${packId}`, {
-      method: 'DELETE',
-    });
+  /** Many packs in one request. @returns {Promise<{ done: string[], failed: { id: string, code: string }[] }>} */
+  async deleteSystemPacks(ids) {
+    return this.request('/assets/admin/system/packs/delete', { method: 'POST', body: JSON.stringify({ ids }), suppressToasts: true, timeoutMs: 30_000 });
   }
 
   // Co-Producer endpoints
@@ -862,10 +902,11 @@ class ApiClient {
     });
   }
 
-  async generateCoProducerVariation(prompt, options = {}) {
+  /** @param {object} context What is known about the song: bpm, key, energy */
+  async generateCoProducerVariation(prompt, context = {}, options = {}) {
     return this.request(ENDPOINTS.CO_PRODUCER.GENERATE, {
       method: 'POST',
-      body: JSON.stringify({ prompt, ...options }),
+      body: JSON.stringify({ prompt, context, options }),
     });
   }
 }

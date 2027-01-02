@@ -93,8 +93,14 @@ export async function registerErrorHandler(server: FastifyInstance) {
     }
 
     // Malformed id in the address (PostgreSQL: invalid text representation)
-    if ((error as { code?: string }).code === '22P02') {
+    const sqlState = (error as { code?: string }).code;
+    if (sqlState === '22P02') {
       return reply.code(400).send({ error: { message: 'Invalid id', code: 'INVALID_ID' } });
+    }
+
+    // Too long for its column, out of its range, or text PostgreSQL cannot keep (a zero byte)
+    if (sqlState === '22001' || sqlState === '22003' || sqlState === '22021') {
+      return reply.code(400).send({ error: { message: 'Invalid value', code: 'VALIDATION_ERROR' } });
     }
 
     // Default error response

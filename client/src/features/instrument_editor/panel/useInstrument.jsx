@@ -9,9 +9,10 @@ import { apiClient } from '@/services/api';
 import { completeSounds, deletePreset, downloadPack, importPack, listPresets, presetPatch, renamePreset, savePreset } from '@/services/instrumentPresets';
 import { isSynth, patchKeys, readPatch } from '@/lib/audio/synth/synthPatch';
 import { aimMacro, applyMacros, macroBase, macroOpen, macroSections, put, removeSlot } from '@/lib/audio/synth/macros';
-import { useAuthStore } from '@/store/useAuthStore';
+import { askMember } from '@/store/useAuthStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useLocale } from '@/store/useLocaleStore';
+import { usePanelsStore } from '@/store/usePanelsStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { movesInInstrument } from '@/lib/automation/targets';
 import { hearPatch } from './instrumentSound';
@@ -170,9 +171,9 @@ export function useInstrument(instrument, { onShare }) {
     },
     save: () => downloadPack(`DAWG ${engine}`, type, completeSounds(type)),
     share: type !== 'sample' && (() => {
-      if (useAuthStore.getState().accessToken) onShare({ ...latest.current, swing: undefined });
-      else apiClient.showToast(t('plate.login'), 'warning', 3000);
+      if (askMember()) onShare({ ...latest.current, swing: undefined });
     }),
+    community: type !== 'sample' && (() => usePanelsStore.getState().setPresetLibraryOpen(true)),
   };
 
   const rename = (name) => {

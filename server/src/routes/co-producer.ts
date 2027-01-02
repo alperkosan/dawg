@@ -1,6 +1,19 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { coProducerService, ProjectContext } from '../services/CoProducerService.js';
+import { z } from 'zod';
+import { coProducerService } from '../services/CoProducerService.js';
 import { logger } from '../utils/logger.js';
+
+const ContextSchema = z.object({
+    bpm: z.number().finite().nullish().transform((bpm) => bpm ?? undefined),
+    key: z.string().max(20).nullish().transform((key) => key ?? undefined),
+    energy: z.number().finite().nullish().transform((energy) => energy ?? undefined),
+    tags: z.array(z.string().max(50)).max(30).optional(),
+});
+const GenerateSchema = z.object({
+    prompt: z.string().trim().min(1).max(1000),
+    context: ContextSchema.default({}),
+    options: z.object({ promptInfluence: z.number().min(0).max(1).optional() }).optional(),
+});
 
 export async function coProducerRoutes(server: FastifyInstance) {
     /**
@@ -8,8 +21,8 @@ export async function coProducerRoutes(server: FastifyInstance) {
      * Returns ranked library matches based on project context
      */
     server.post('/suggestions', async (request: FastifyRequest, reply: FastifyReply) => {
+        const context = ContextSchema.parse(request.body ?? {});
         try {
-            const context = request.body as ProjectContext;
             const suggestions = await coProducerService.getSuggestions(context);
             return { suggestions };
         } catch (error) {
@@ -24,8 +37,8 @@ export async function coProducerRoutes(server: FastifyInstance) {
      * Triggers AI audio generation based on prompt and context
      */
     server.post('/generate', { preHandler: [server.authenticate] }, async (request: FastifyRequest, reply: FastifyReply) => {
+        const { prompt, context, options } = GenerateSchema.parse(request.body);
         try {
-            const { prompt, context, options } = request.body as { prompt: string, context: ProjectContext, options?: any };
             const result = await coProducerService.generateVariation(prompt, context, options);
             return result;
         } catch (error) {

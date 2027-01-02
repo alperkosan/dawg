@@ -12,6 +12,7 @@ const FeedQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   sort: z.enum(['recent', 'popular', 'trending']).default('recent'),
   filter: z.enum(['all', 'following']).default('all'),
+  search: z.string().trim().max(100).optional(),
 });
 
 const Period = z.enum(['24h', '7d', '30d', 'all']);
@@ -23,11 +24,12 @@ const TrendingQuerySchema = z.object({
 
 export async function feedRoutes(server: FastifyInstance) {
   server.get('/', { preHandler: [server.optionalAuth] }, async (request) => {
-    const { page, limit, sort, filter } = FeedQuerySchema.parse(request.query);
+    const { page, limit, sort, filter, search } = FeedQuerySchema.parse(request.query);
     const offset = (page - 1) * limit;
     const { projects, total } = await getFeed({
       viewerId: currentUserId(request),
       sort,
+      search,
       followingOnly: filter === 'following',
       limit,
       offset,

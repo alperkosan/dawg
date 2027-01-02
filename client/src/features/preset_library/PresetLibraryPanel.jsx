@@ -1,146 +1,84 @@
 /**
  * Preset Library Panel
- * Community preset sharing platform
- * Browse, upload, download, and rate presets for all instruments and effects
+ * Sounds the community shares: finding them, and what one has uploaded and downloaded
  */
 
-import { useState, useEffect, memo } from 'react';
-import { X, Search, Download, Star, TrendingUp, Sparkles, Filter, User } from 'lucide-react';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { Clock, Download, Search, Sparkles, Star, TrendingUp, User, X } from 'lucide-react';
+import { useLocale } from '../../store/useLocaleStore';
 import { usePanelsStore } from '../../store/usePanelsStore';
 import PresetBrowser from './components/PresetBrowser';
 import './PresetLibraryPanel.css';
 
+const TABS = [['browse', <Search key="i" />], ['mine', <User key="i" />], ['downloads', <Download key="i" />]];
+const ORDERS = [['newest', 'created_at', <Clock key="i" />], ['popular', 'downloads_count', <TrendingUp key="i" />], ['topRated', 'rating_avg', <Star key="i" />]];
+
 const PresetLibraryPanel = memo(function PresetLibraryPanel() {
-    // Get state directly from store
-    const isOpen = usePanelsStore(state => state.isPresetLibraryOpen);
+    const { t } = useLocale();
     const setPresetLibraryOpen = usePanelsStore(state => state.setPresetLibraryOpen);
 
-    const [activeTab, setActiveTab] = useState('browse'); // 'browse' | 'my-presets' | 'downloads'
+    const [tab, setTab] = useState('browse');
+    const [presetType, setPresetType] = useState('instrument');
+    const [sortBy, setSortBy] = useState('created_at');
     const [searchQuery, setSearchQuery] = useState('');
-    const [filters, setFilters] = useState({
-        presetType: 'instrument', // Default to instrument
-        engineType: null,
-        category: null,
-        genre: null,
-        tags: [],
-    });
+    const [search, setSearch] = useState(''); // what the server is asked for, once the typing stops
 
-    // Reset search when tab changes
     useEffect(() => {
-        setSearchQuery('');
-    }, [activeTab]);
+        const timer = setTimeout(() => setSearch(searchQuery.trim()), searchQuery.trim() ? 350 : 0);
+        return () => clearTimeout(timer);
+    }, [searchQuery]);
 
-
-    const handleFilterChange = (key, value) => {
-        setFilters(prev => ({
-            ...prev,
-            [key]: value,
-        }));
-    };
+    const filters = useMemo(() => ({ presetType, sortBy, search }), [presetType, sortBy, search]);
 
     return (
-        <>
-            <div className="preset-library-panel">
-                <div className="preset-library-header">
-                    <div className="preset-library-title">
-                        <Sparkles size={20} />
-                        <h2>Preset Library</h2>
-                    </div>
-                    <button
-                        className="preset-library-close"
-                        onClick={() => setPresetLibraryOpen(false)}
-                        aria-label="Close Preset Library"
-                    >
-                        <X size={20} />
-                    </button>
+        <div className="preset-library-panel">
+            <div className="preset-library-header">
+                <div className="preset-library-title">
+                    <Sparkles size={20} />
+                    <h2>{t('presetLib.title')}</h2>
                 </div>
-
-                {/* Tab Navigation */}
-                <div className="preset-library-tabs">
-                    <button
-                        className={`preset-library-tab ${activeTab === 'browse' ? 'active' : ''}`}
-                        onClick={() => setActiveTab('browse')}
-                    >
-                        <Search size={16} />
-                        Browse
-                    </button>
-                    <button
-                        className={`preset-library-tab ${activeTab === 'my-presets' ? 'active' : ''}`}
-                        onClick={() => setActiveTab('my-presets')}
-                    >
-                        <User size={16} />
-                        My Presets
-                    </button>
-                    <button
-                        className={`preset-library-tab ${activeTab === 'downloads' ? 'active' : ''}`}
-                        onClick={() => setActiveTab('downloads')}
-                    >
-                        <Download size={16} />
-                        Downloads
-                    </button>
-                </div>
-
-                {/* Search Bar */}
-                <div className="preset-library-search">
-                    <Search size={18} />
-                    <input
-                        type="text"
-                        placeholder="Search presets..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                    />
-                    <button
-                        className="preset-library-filter-btn"
-                        title="Filters"
-                    >
-                        <Filter size={18} />
-                    </button>
-                </div>
-
-                {/* Content Category Filter */}
-                <div className="preset-library-category-tabs">
-                    <button
-                        className={`category-tab ${filters.presetType === 'instrument' ? 'active' : ''}`}
-                        onClick={() => handleFilterChange('presetType', 'instrument')}
-                    >
-                        Instruments
-                    </button>
-                    <button
-                        className={`category-tab ${filters.presetType === 'effect' ? 'active' : ''}`}
-                        onClick={() => handleFilterChange('presetType', 'effect')}
-                    >
-                        Plugins
-                    </button>
-                </div>
-
-                {/* Quick Actions */}
-                {activeTab === 'browse' && (
-                    <div className="preset-library-quick-actions">
-                        <button className="quick-action-btn">
-                            <TrendingUp size={16} />
-                            Popular
-                        </button>
-                        <button className="quick-action-btn">
-                            <Star size={16} />
-                            Top Rated
-                        </button>
-                        <button className="quick-action-btn">
-                            <Sparkles size={16} />
-                            Featured
-                        </button>
-                    </div>
-                )}
-
-                {/* Content */}
-                <div className="preset-library-content">
-                    <PresetBrowser
-                        activeTab={activeTab}
-                        searchQuery={searchQuery}
-                        filters={filters}
-                    />
-                </div>
+                <button type="button" className="preset-library-close" onClick={() => setPresetLibraryOpen(false)} aria-label={t('presetLib.close')}>
+                    <X size={20} />
+                </button>
             </div>
-        </>
+
+            <div className="preset-library-tabs">
+                {TABS.map(([id, icon]) => (
+                    <button type="button" key={id} aria-pressed={tab === id} className={`preset-library-tab ${tab === id ? 'active' : ''}`}
+                        onClick={() => { setTab(id); setSearchQuery(''); }}>
+                        {icon}{t(`presetLib.${id}`)}
+                    </button>
+                ))}
+            </div>
+
+            <div className="preset-library-search">
+                <Search size={18} />
+                <input type="text" placeholder={t('presetLib.search')} aria-label={t('presetLib.search')} maxLength={100}
+                    value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+            </div>
+
+            <div className="preset-library-category-tabs">
+                {[['instrument', 'presetLib.instruments'], ['effect', 'presetLib.effects']].map(([type, label]) => (
+                    <button type="button" key={type} aria-pressed={presetType === type} className={`category-tab ${presetType === type ? 'active' : ''}`}
+                        onClick={() => setPresetType(type)}>{t(label)}</button>
+                ))}
+            </div>
+
+            {tab === 'browse' && (
+                <div className="preset-library-quick-actions">
+                    {ORDERS.map(([label, column, icon]) => (
+                        <button type="button" key={column} aria-pressed={sortBy === column} className={`quick-action-btn ${sortBy === column ? 'active' : ''}`}
+                            onClick={() => setSortBy(column)}>
+                            {icon}{t(`presetLib.${label}`)}
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            <div className="preset-library-content">
+                <PresetBrowser tab={tab} filters={filters} />
+            </div>
+        </div>
     );
 });
 export default PresetLibraryPanel;

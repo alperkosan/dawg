@@ -28,6 +28,13 @@
     color: #555;
 }
 
+.preset-browser-more-failed {
+    margin: 16px 0 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--zenith-error);
+}
+
 .preset-browser-loading-more {
     display: flex;
     justify-content: center;

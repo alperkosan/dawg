@@ -199,8 +199,16 @@
     transition: opacity 0.2s;
 }
 
-.preset-card:hover .preset-card-rating {
+.preset-card:hover .preset-card-rating,
+.preset-card:focus-within .preset-card-rating {
     opacity: 1;
+}
+
+/* A finger has nothing to hover with */
+@media (hover: none) {
+    .preset-card-rating {
+        opacity: 1;
+    }
 }
 
 .preset-card-star {
