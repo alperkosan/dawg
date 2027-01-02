@@ -51,7 +51,7 @@ export default function StereoFieldUI(props) {
         <Dial label={t('meter.zoomIn')} min={0} max={36} unit={U.db} bipolar={false} {...p.bind('zoom')} />
         <Dial label={t('meter.average')} min={0.1} max={5} curve="log" unit={U.sec} {...p.bind('window')} />
       </Group>
-      <p style={{ margin: 0, maxWidth: 360, color: 'var(--quiet)', lineHeight: 1.35 }}>{t('meter.stereoHint')}</p>
+      <p style={{ flex: '1 1 180px', margin: 0, maxWidth: 360, color: 'var(--quiet)', lineHeight: 1.35 }}>{t('meter.stereoHint')}</p>
       <Group end><Switch label={t('meter.freeze')} {...p.bind('freeze')} /></Group>
     </Faceplate>
   );

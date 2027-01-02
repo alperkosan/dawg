@@ -53,7 +53,7 @@ export default function LoudnessUI(props) {
         <Dial label={t('meter.range')} min={18} max={70} unit={U.db} {...p.bind('range')} />
       </Group>
       <Press onClick={reset}>{t('meter.restart')}</Press>
-      <p style={{ margin: 0, maxWidth: 340, color: 'var(--quiet)', lineHeight: 1.35 }}>{t('meter.loudnessHint')}</p>
+      <p style={{ flex: '1 1 180px', margin: 0, maxWidth: 340, color: 'var(--quiet)', lineHeight: 1.35 }}>{t('meter.loudnessHint')}</p>
     </Faceplate>
   );
 }

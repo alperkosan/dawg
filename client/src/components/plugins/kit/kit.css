@@ -53,6 +53,13 @@
 .fp .fp-ab button { width: 26px; height: 28px; border-radius: 5px; font-weight: 700; }
 .fp .fp-ab button[aria-checked=true] { background: var(--ink); color: var(--plate); }
 
+/* Between a phone and its full width a window first takes the air out of the row below the screen, then the row wraps. In a low window it scrolls.
+   Instruments and the pedal shelf have layouts of their own */
+@container (max-width: 860px) {
+  .fp:not(.inst .fp) > .fp-deck:not(:has(.pb-shelf)) { flex: 0 1 auto; min-height: 0; padding-inline: 14px; overflow: hidden auto; overscroll-behavior: contain; }
+  .fp:not(.inst .fp) > .fp-deck .fp-deck__row { column-gap: 14px; }
+}
+
 /* A window as narrow as a phone: the name and the window stay in the first row, the rest wraps below and nothing is lost */
 .fp { container-type: inline-size; }
 @container (max-width: 560px) {
@@ -98,7 +105,7 @@
 
 /* Deck */
 .fp-deck { flex: none; padding: 14px 20px 16px; }
-.fp-deck__row { display: flex; align-items: flex-end; gap: 14px 26px; min-height: 140px; }
+.fp-deck__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 26px; min-height: 140px; }
 .fp-pages { display: flex; align-items: center; gap: 18px; margin: -4px 0 12px; }
 .fp .fp-pages button { position: relative; padding: 4px 0 5px; font-weight: 600; color: var(--quiet); border-bottom: 2px solid transparent; }
 .fp .fp-pages button[aria-selected=true] { color: var(--ink); border-color: var(--ink); }

@@ -1,6 +1,6 @@
 /* On top of the plugin kit (kit.css): only what an instrument has and an effect does not */
 .inst { height: 100%; container: instrument / size; }
-.inst .fp-deck__row { min-height: 226px; align-items: center; justify-content: space-between; }
+.inst .fp-deck__row { flex-wrap: nowrap; min-height: 226px; align-items: center; justify-content: space-between; }
 .inst .fp-group__row { gap: 6px; }
 .inst .fp-group h3 .fp-switch { height: 20px; font-weight: 700; }
 
