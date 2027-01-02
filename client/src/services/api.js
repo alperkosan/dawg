@@ -1,10 +1,12 @@
 /**
  * API Client
  * Handles all API requests to backend
- * ✅ Integrated with toast notification system for automatic success/error messages
+ * Tells the user, in their language, why a request failed; what succeeded is for the caller to say
  */
 
 import { useAuthStore } from '../store/useAuthStore.js';
+import { translate, useLocaleStore } from '../store/useLocaleStore.js';
+import { formatBytes } from '../lib/utils/formatBytes.js';
 import {
   startApiRequest,
   finishApiRequest,
@@ -68,6 +70,8 @@ export const ENDPOINTS = {
   }
 };
 
+const AUTH_STORAGE = 'dawg-auth-storage'; // the name in useAuthStore
+export const MAX_PROJECT_SIZE = 64 * 1024 * 1024; // in server/src/services/chunkedUpload.ts
 const LARGE_PROJECT = 4 * 1000 * 1000; // bytes; the server takes 4.5 MB in one request
 
 // ✅ Toast notification handler (will be set by App.jsx)
@@ -77,10 +81,46 @@ export function setToastHandler(handler) {
   toastHandler = handler;
 }
 
+let pendingFailure = null; // { reason, timer }
+function dropPendingFailure() {
+  clearTimeout(pendingFailure?.timer);
+  pendingFailure = null;
+}
+
+let renewing = null;
+/** Another tab of the same member may have a newer token than this one */
+function storedToken(userId) {
+  try {
+    const { state } = JSON.parse(localStorage.getItem(AUTH_STORAGE));
+    return state.user?.id === userId ? state.accessToken : null;
+  } catch {
+    return null;
+  }
+}
+
+function serverMessage(response, data) {
+  const message = data.error?.message || data.message || `Request failed: ${response.status} ${response.statusText}`;
+  const { details } = data.error || {};
+  // A single wrong field is already the message itself
+  const more = Array.isArray(details) ? details.map((d) => d.message).filter((d) => d && !message.includes(d)).join(', ') : details?.message;
+  return more && !message.includes(more) ? `${message} (${more})` : message;
+}
+
+const KNOWN_CODES = ['TIMEOUT', 'SESSION_ACTIVE', 'PROJECT_VERSION_CONFLICT', 'PROJECT_TOO_LARGE', 'STORAGE_FULL'];
+const KNOWN_STATUS = [401, 403, 404, 413, 429];
+
+/** Why a request failed, in the user's language. */
+export function failureReason(error) {
+  if (KNOWN_CODES.includes(error?.code)) return translate(`api.${error.code}`, error.values);
+  const status = error?.status;
+  if (!status) return translate(error instanceof TypeError ? 'api.offline' : 'api.failed');
+  if (KNOWN_STATUS.includes(status)) return translate(`api.${status}`);
+  return status >= 500 ? translate('api.500') : error.message;
+}
+
 class ApiClient {
   constructor() {
     this.baseURL = API_BASE_URL;
-    this.suppressToasts = false; // Can be set to true to suppress toasts for specific requests
   }
 
   getToken() {
@@ -88,153 +128,134 @@ class ApiClient {
   }
 
   /**
-   * Show toast notification (if handler is available)
+   * Says something to the user. An error takes the place of the one this client was about to
+   * show for the same failure: the caller knows what was tried, the request knows why it failed,
+   * and the user reads both in one message.
+   * @param {{ label: string, onClick: Function }} [action] A button in the message, such as Undo
    */
-  _showToast(message, type, duration) {
-    if (toastHandler && !this.suppressToasts) {
-      toastHandler(message, type, duration);
+  showToast(message, type = 'info', duration = 4000, action) {
+    let text = message;
+    if (type === 'error' && pendingFailure) {
+      if (!text.includes(pendingFailure.reason)) text = `${text}: ${pendingFailure.reason}`;
+      dropPendingFailure();
     }
+    toastHandler?.(text, type, duration, action);
+  }
+
+  /** A failure nobody else has told the user about by the time its callers have heard of it. */
+  _reportFailure(error) {
+    dropPendingFailure();
+    const reason = failureReason(error);
+    pendingFailure = { reason, timer: setTimeout(() => { pendingFailure = null; toastHandler?.(reason, 'error', 6000); }, 60) };
   }
 
   /**
-   * Public method to show toast notification
+   * A new access token for the one the server no longer takes. One request for everybody who
+   * waits, and one at a time over all tabs: each renewal uses up the cookie of the one before.
+   * @returns {Promise<string|null>} null: the user has to sign in again
    */
-  showToast(message, type = 'info', duration = 4000) {
-    if (toastHandler) {
-      toastHandler(message, type, duration);
-    }
+  renewToken(refused) {
+    renewing ||= (async () => {
+      const renew = async () => {
+        const { user, accessToken, setUser } = useAuthStore.getState();
+        if (accessToken !== refused) return accessToken;
+        const stored = storedToken(user?.id);
+        const token = stored && stored !== refused ? stored : (await this.refreshToken()).accessToken;
+        if (token) setUser(user, token);
+        return token || null;
+      };
+      try {
+        return await (globalThis.navigator?.locks ? navigator.locks.request('dawg-renew-token', renew) : renew());
+      } catch {
+        return null;
+      } finally {
+        renewing = null;
+      }
+    })();
+    return renewing;
   }
 
-  request(endpoint, options = {}) {
-    const url = `${this.baseURL}${endpoint}`;
-    const method = (options.method || 'GET').toUpperCase();
-    const token = this.getToken();
-    const suppressToasts = options.suppressToasts || false;
+  /**
+   * @param {boolean} [options.suppressToasts] The caller tells the user itself, or nobody has to
+   * @param {number} [options.timeoutMs] Give up after this long
+   * Success is never announced here: only the caller knows, in the user's language, what was done.
+   */
+  async request(endpoint, options = {}) {
+    const { suppressToasts = false, timeoutMs, ...rest } = options;
+    const method = (rest.method || 'GET').toUpperCase();
 
     // Smart 429 Circuit Breaker: skip passive background GETs while rate-limit cooldown is active
     const cooldownMs = getRateLimitCooldownMs();
-    const isPassiveBackgroundGet = method === 'GET' && suppressToasts;
-    if (cooldownMs > 0 && isPassiveBackgroundGet) {
+    if (cooldownMs > 0 && method === 'GET' && suppressToasts) {
       const reason = `Rate-limit cooldown active (${Math.ceil(cooldownMs / 1000)}s left)`;
       logSkippedRequest(method, endpoint, reason);
-      const err = new Error(reason);
-      err.status = 429;
-      err.skipped = true;
-      return Promise.reject(err);
+      throw Object.assign(new Error(reason), { status: 429, skipped: true });
     }
 
-    const telemetryHandle = startApiRequest(method, endpoint);
-
-    // Don't set Content-Type if body is not provided (e.g., refresh token endpoint)
-    // Also don't set Content-Type for FormData (multipart/form-data)
-    const hasBody = options.body !== undefined;
-    const isFormData = options.body instanceof FormData;
-
-    const config = {
-      ...options,
-      headers: {
-        ...(hasBody && !isFormData && { 'Content-Type': 'application/json' }),
-        ...(token && { Authorization: `Bearer ${token}` }),
-        ...options.headers,
-      },
-    };
-
-    // Remove suppressToasts from options before passing to fetch
-    delete config.suppressToasts;
-
-    return fetch(url, config)
-      .then(async (response) => {
-        // ✅ FIX: Handle 413 and other status codes before JSON parsing
-        if (response.status === 413) {
-          const errorMessage = 'File too large. Maximum file size is 4.5MB for direct upload.';
-          finishApiRequest(telemetryHandle, { status: 413, headers: response.headers, error: errorMessage });
-          if (!suppressToasts) {
-            this._showToast(errorMessage, 'error', 6000);
+    const token = this.getToken();
+    try {
+      return await this._send(endpoint, method, rest, token, timeoutMs);
+    } catch (error) {
+      let failure = error;
+      // The access token lives a day, the session a week: an open tab outlives its token
+      if (error.status === 401 && token && !endpoint.startsWith('/auth/')) {
+        const renewed = await this.renewToken(token);
+        if (renewed) {
+          try {
+            return await this._send(endpoint, method, rest, renewed, timeoutMs);
+          } catch (again) {
+            failure = again;
           }
-          const err = new Error(errorMessage);
-          err.status = 413;
-          throw err;
         }
+      }
+      // Leaving a room or changing projects intentionally cancels in-flight reads.
+      if (rest.signal?.aborted) throw failure;
+      if (failure.status) console.error('API request failed:', failure);
+      if (!suppressToasts) this._reportFailure(failure);
+      throw failure;
+    }
+  }
 
-        const data = await response.json().catch(() => ({}));
-
-        // Handle errors
-        if (!response.ok) {
-          // ✅ FIX: Better error message extraction with validation details
-          let errorMessage = data.error?.message || data.message || `Request failed: ${response.statusText}`;
-
-          // ✅ FIX: Include validation error details if available
-          if (data.error?.details && Array.isArray(data.error.details)) {
-            const details = data.error.details.map(d => d.message || `${d.path}: ${d.message || 'Invalid'}`).join(', ');
-            if (details) {
-              errorMessage = `${errorMessage} (${details})`;
-            }
-          } else if (data.error?.details && typeof data.error.details === 'object') {
-            // Handle single detail object
-            const detail = data.error.details;
-            if (detail.message) {
-              errorMessage = `${errorMessage}: ${detail.message}`;
-            }
-          }
-
-          finishApiRequest(telemetryHandle, {
-            status: response.status,
-            headers: response.headers,
-            error: errorMessage,
-          });
-
-          // ✅ Show error toast (unless suppressed)
-          if (!suppressToasts) {
-            this._showToast(errorMessage, 'error', 6000);
-          }
-
-          const httpError = new Error(errorMessage);
-          httpError.status = response.status;
-          httpError.code = data.error?.code || data.code;
-          throw httpError;
-        }
-
-        finishApiRequest(telemetryHandle, {
-          status: response.status,
-          headers: response.headers,
-        });
-
-        // ✅ Show success toast for POST/PUT/DELETE operations (unless suppressed)
-        // Only show if backend explicitly returns a message or success field
-        if (!suppressToasts && !options.quietSuccess && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
-          // Check if response has a success message from backend
-          if (data.message) {
-            this._showToast(data.message, 'success', 3000);
-          }
-          // If no message, don't show toast (silent success)
-        }
-
-        return data;
-      })
-      .catch((error) => {
-        // Leaving a room or changing projects intentionally cancels in-flight reads.
-        if (config.signal?.aborted && error?.name === 'AbortError') {
-          finishApiRequest(telemetryHandle, { status: 'CANCELLED' });
-          throw error;
-        }
-        if (telemetryHandle?.entry?.status === 'PENDING') {
-          finishApiRequest(telemetryHandle, {
-            status: error?.status || 'NET_ERR',
-            error: error?.message || 'Network error',
-          });
-        }
-        // Only log non-network errors to avoid console spam
-        if (!error.message?.includes('Failed to fetch') && !error.message?.includes('ERR_CONNECTION_REFUSED')) {
-          console.error('API request failed:', error);
-        }
-
-        // ✅ Show error toast for network errors (unless suppressed)
-        if (!suppressToasts && (error.message?.includes('Failed to fetch') || error.message?.includes('ERR_CONNECTION_REFUSED'))) {
-          this._showToast('Connection error. Please check if the server is running.', 'error', 5000);
-        }
-
-        throw error;
+  async _send(endpoint, method, options, token, timeoutMs) {
+    const telemetry = startApiRequest(method, endpoint);
+    const limit = timeoutMs && AbortSignal.timeout(timeoutMs);
+    const signal = limit && options.signal ? AbortSignal.any([limit, options.signal]) : limit || options.signal;
+    let response, data;
+    try {
+      response = await fetch(`${this.baseURL}${endpoint}`, {
+        ...options,
+        ...(signal && { signal }),
+        headers: {
+          // None without a body (e.g. refresh), and the browser writes the one of a form itself
+          ...(options.body !== undefined && !(options.body instanceof FormData) && { 'Content-Type': 'application/json' }),
+          ...(token && { Authorization: `Bearer ${token}` }),
+          ...options.headers,
+        },
       });
+      data = await response.json().catch((error) => {
+        if (signal?.aborted) throw error;
+        return {};
+      });
+    } catch (error) {
+      if (options.signal?.aborted) {
+        finishApiRequest(telemetry, { status: 'CANCELLED' });
+        throw error;
+      }
+      if (limit?.aborted) error = Object.assign(new Error('The server did not answer in time'), { code: 'TIMEOUT' });
+      finishApiRequest(telemetry, { status: 'NET_ERR', error: error?.message || 'Network error' });
+      throw error;
+    }
+
+    if (!response.ok) {
+      const error = Object.assign(new Error(serverMessage(response, data)), {
+        status: response.status,
+        code: data.error?.code || data.code,
+      });
+      finishApiRequest(telemetry, { status: response.status, headers: response.headers, error: error.message });
+      throw error;
+    }
+    finishApiRequest(telemetry, { status: response.status, headers: response.headers });
+    return data;
   }
 
   // Auth endpoints
@@ -272,18 +293,19 @@ class ApiClient {
   }
 
   // Project endpoints
-  async getProjects(params = {}) {
+  async getProjects(params = {}, options) {
     const queryString = new URLSearchParams(params).toString();
-    return this.request(`${ENDPOINTS.PROJECTS.LIST}?${queryString}`);
+    return this.request(`${ENDPOINTS.PROJECTS.LIST}?${queryString}`, options);
   }
 
   async getProject(id, options) {
     return this.request(ENDPOINTS.PROJECTS.GET(id), options);
   }
 
-  async createProject(projectData) {
+  async createProject(projectData, { suppressToasts = false } = {}) {
     return this.request(ENDPOINTS.PROJECTS.CREATE, {
       method: 'POST',
+      suppressToasts,
       body: await this._projectBody(projectData),
     });
   }
@@ -303,6 +325,13 @@ class ApiClient {
     if (new Blob([body]).size < LARGE_PROJECT) return body;
     const { projectData, ...rest } = project;
     const file = new Blob([JSON.stringify(projectData)]), id = crypto.randomUUID();
+    if (file.size > MAX_PROJECT_SIZE) {
+      const { locale } = useLocaleStore.getState();
+      throw Object.assign(new Error('The project is too large to save'), {
+        code: 'PROJECT_TOO_LARGE',
+        values: { size: formatBytes(file.size, locale), limit: formatBytes(MAX_PROJECT_SIZE, locale) },
+      });
+    }
     const { uploadInChunks } = await import('../lib/services/uploadService.js');
     await uploadInChunks(file, `/projects/data/${id}/chunks`);
     return JSON.stringify({ ...rest, dataUpload: { id, size: file.size } });
@@ -338,10 +367,19 @@ class ApiClient {
     }
   }
 
-  async deleteProject(id, options) {
-    return this.request(`/projects/${id}`, {
-      ...options,
-      method: 'DELETE',
+  // The window that asks for these shows the wait and the failure itself
+  async deleteProject(id) {
+    return this.request(ENDPOINTS.PROJECTS.DELETE(id), { method: 'DELETE', suppressToasts: true, timeoutMs: 30_000 });
+  }
+
+  /**
+   * Many projects in one request.
+   * @param {'trash'|'restore'|'purge'} action purge deletes for good, and only out of the trash
+   * @returns {Promise<{ done: string[], failed: { id: string, code: string }[] }>}
+   */
+  async changeProjects(action, ids) {
+    return this.request(`/projects/${action}`, {
+      method: 'POST', body: JSON.stringify({ ids }), suppressToasts: true, timeoutMs: 30_000,
     });
   }
 

@@ -17,6 +17,8 @@ export default function ConfirmationModal({
   onCancel,
   variant = 'default', // 'default', 'danger', 'warning'
   busy = false,
+  busyText, // what is happening while busy: "Deleting 12 projects…"
+  error, // why the last try failed; the dialog stays for another one
 }) {
   const titleId = useId();
   const cancelRef = useRef(null);
@@ -57,7 +59,7 @@ export default function ConfirmationModal({
   // ✅ FIX: Use Portal to render outside stacking context (fixes centering issues)
   return createPortal(
     <div className="confirmation-modal-overlay" onClick={handleOverlayClick}>
-      <div className="confirmation-modal" role="alertdialog" aria-modal="true" aria-labelledby={titleId}
+      <div className="confirmation-modal" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-busy={busy}
         onClick={(e) => e.stopPropagation()}>
         <div className="confirmation-modal__header">
           <h2 id={titleId} className="confirmation-modal__title">{title}</h2>
@@ -65,6 +67,13 @@ export default function ConfirmationModal({
         <div className="confirmation-modal__body">
           {/* ✅ FIX: Use div instead of p to allow block content (nested divs/uls) */}
           <div className="confirmation-modal__message">{message}</div>
+          {busy && (
+            <div className="confirmation-modal__busy" role="status">
+              <span className="confirmation-modal__progress" aria-hidden="true" />
+              {busyText}
+            </div>
+          )}
+          {error && !busy && <p className="confirmation-modal__error" role="alert">{error}</p>}
         </div>
         <div className="confirmation-modal__actions">
           <button

@@ -280,7 +280,7 @@ export const assetsService = {
 
   /**
    * A sound the viewer may hear: their own, or one its owner uses in a project the
-   * viewer may open (published, or shared with them). Only the owner's projects count,
+   * viewer may open (published, unlisted, or shared with them). Only the owner's projects count,
    * so nobody can open a sound by naming it in a project of their own.
    */
   async getAudibleAsset(viewerId: string | null, assetId: string): Promise<UserAsset> {
@@ -290,7 +290,7 @@ export const assetsService = {
          a.user_id = $2::uuid OR EXISTS (
            SELECT 1 FROM projects p
            WHERE p.user_id = a.user_id AND p.deleted_at IS NULL
-             AND (p.is_public OR EXISTS (
+             AND (p.is_public OR p.is_unlisted OR EXISTS (
                SELECT 1 FROM project_collaborators c
                WHERE c.project_id = p.id AND c.user_id = $2::uuid AND c.is_active
              ) OR EXISTS (

@@ -471,7 +471,7 @@ export function endStudio(userId: string, id: string, epoch: number, seq: number
     }
     const result = await db.query(
       `UPDATE projects p SET studio_session_id=NULL
-       ${save ? `, project_data=s.draft, version=p.version+1, studio_versioned=true, updated_at=now(),
+       ${save ? `, project_data=s.draft, data_bytes=NULL, version=p.version+1, studio_versioned=true, updated_at=now(),
           bpm=COALESCE((s.draft->'metadata'->>'bpm')::double precision,p.bpm),
           time_signature=COALESCE(s.draft->'metadata'->>'time_signature',p.time_signature),
           key_signature=COALESCE(s.draft->'metadata'->>'key_signature',p.key_signature),
