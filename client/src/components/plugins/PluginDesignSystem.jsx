@@ -289,6 +289,22 @@ export const PLUGIN_BRAND_REGISTRY = {
     tagline: 'Softens the S of a voice',
     topology: 'VOICE RELATIVE',
   },
+  Gate: {
+    type: 'Gate',
+    brandName: 'GATE',
+    modelCode: 'DYN-05',
+    category: 'dynamics-forge',
+    tagline: 'Keeps the quiet out',
+    topology: 'GATE / EXPANDER',
+  },
+  Multiband: {
+    type: 'Multiband',
+    brandName: 'MULTIBAND',
+    modelCode: 'DYN-06',
+    category: 'dynamics-forge',
+    tagline: 'A compressor for every part',
+    topology: '2-4 BAND',
+  },
   TransientDesigner: {
     type: 'TransientDesigner',
     brandName: 'SNAP SHAPER',

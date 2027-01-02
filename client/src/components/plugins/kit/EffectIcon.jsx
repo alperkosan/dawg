@@ -4,7 +4,7 @@ import { getPlate, BONE, INK } from './plates';
  * What an effect does to a sound, as a picture: solid is what comes out, faint is what went in.
  * 32 x 32, two weights, no letters except the half of Halftime.
  */
-const bar = (x, h, y = 26, w = 3, o = 1) => <rect key={`${x}-${h}-${o}`} x={x} y={y - h} width={w} height={h} rx="1" opacity={o} />;
+const bar = (x, h, y = 26, w = 3, o = 1) => <rect key={`${x}-${y}-${h}-${o}`} x={x} y={y - h} width={w} height={h} rx="1" opacity={o} />;
 const line = (d, w = 2.4, o = 1) => <path key={d} d={d} fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" opacity={o} />;
 const FAINT = 0.38;
 
@@ -17,6 +17,10 @@ const DRAWINGS = {
   Limiter: <>{line('M4 9h24', 3)}{bar(5, 9)}{bar(11, 15)}{bar(17, 15)}{bar(23, 11)}</>,
   // The hiss between two vowels comes down
   DeEsser: <>{line('M3 20c2-6 5-6 7 0M22 20c2-6 5-6 7 0', 2.8)}{line('M12 20l1-14 1.500 14L16 4l1.500 16L19 6l1 14', 1.8, FAINT)}{line('M12.500 20l1.200-5 1.200 5 1.200-5 1.200 5 1.200-5 1.200 5', 2)}</>,
+  // Two leaves, and what comes through between them
+  Gate: <>{bar(5, 9, 11, 5)}{bar(5, 9, 30, 5)}{bar(22, 9, 11, 5)}{bar(22, 9, 30, 5)}{line('M2 16h28', 3)}</>,
+  // Three parts, each pressed by its own line
+  Multiband: <>{bar(4, 22, 27, 6, FAINT)}{bar(13, 17, 27, 6, FAINT)}{bar(22, 21, 27, 6, FAINT)}{bar(4, 11, 27, 6)}{bar(13, 14, 27, 6)}{bar(22, 8, 27, 6)}</>,
   // A box with a switch for the foot, on its cable
   Pedalboard: <>{line('M2 21h5M25 21h5', 2.4, FAINT)}{line('M9 4h14v24H9z', 2.4)}<circle cx="16" cy="21.500" r="3" />{line('M13 11.500l1.500-3M18.500 11.500l1.500-3', 2)}</>,
   // The first instant of a hit

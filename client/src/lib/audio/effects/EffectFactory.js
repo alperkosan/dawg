@@ -533,6 +533,7 @@ export class EffectFactory {
 
     // 1. Dynamics (lookahead)
     if (normalizedType === 'compressor') return Math.round(lookahead(settings.lookahead, 3));
+    if (normalizedType === 'gate') return Math.round(lookahead(settings.lookahead, 2));
     if (normalizedType === 'limiter' || normalizedType === 'maximizer') {
       // AudioParams are single precision. Mirror peakLookahead() in public/worklets/true-peak.js.
       const limiter = normalizedType === 'limiter';

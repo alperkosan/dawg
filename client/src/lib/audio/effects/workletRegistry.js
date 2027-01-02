@@ -69,6 +69,8 @@ const EFFECT_WORKLET_PATHS = {
   'tidal-filter-processor': '/worklets/effects/tidal-filter-processor.js',
   'pedalboard-processor': '/worklets/effects/pedalboard-processor.js',
   'deesser-processor': '/worklets/effects/deesser-processor.js',
+  'gate-processor': '/worklets/effects/gate-processor.js',
+  'multiband-processor': '/worklets/effects/multiband-processor.js',
   'transient-designer-processor': '/worklets/effects/transient-designer-processor.js',
   'vinyl-processor': '/worklets/effects/vinyl-processor.js',
   'vortex-phaser-processor': '/worklets/effects/vortex-phaser-processor.js'

@@ -43,7 +43,7 @@ it('finds an effect by what it does, by its name and without Turkish letters', (
   expect(search('yanki')).toEqual(['Delay']);
   expect(search('oda')).toEqual(['Reverb']);
   expect(search('chrono')).toEqual(['Delay']);
-  expect(search('compressor')).toEqual(['Kompresör']);
+  expect(search('compressor')).toEqual(['Kompresör', 'Çok bantlı kompresör']);
   expect(search('bas')).toEqual(['Dalgakıran', '808 / Sub']);
   expect(search('dolgun')).toEqual(['808 / Sub']);
   expect(search('zzz')).toEqual([]);

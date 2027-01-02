@@ -61,6 +61,10 @@ import PitchShifterUI_V2 from '@/components/plugins/effects/PitchShifterUI_V2'; 
 import BassEnhancer808UI_V2 from '@/components/plugins/effects/BassEnhancer808UI_V2'; // ✨ v2.0
 import PedalboardUI from '@/components/plugins/pedalboard/PedalboardUI';
 import DeEsserUI from '@/components/plugins/deesser/DeEsserUI';
+import GateUI from '@/components/plugins/gate/GateUI';
+import MultibandUI from '@/components/plugins/multiband/MultibandUI';
+import { gatePresets } from '@/config/presets/gatePresets';
+import { multibandPresets } from '@/config/presets/multibandPresets';
 import TransientUI from '@/components/plugins/transient/TransientUI';
 import { DEFAULTS as TRANSIENT_DEFAULTS } from '@/lib/audio/effects/transient/rules';
 import HalfTimeUI_V2 from '@/components/plugins/effects/HalfTimeUI_V2'; // ✨ v2.0
@@ -441,6 +445,37 @@ export const pluginRegistry = {
     minSize: { width: 360, height: 320 },
     defaultSettings: { amount: 0.7, freq: 5500 },
     presets: deesserPresets
+  },
+  'Gate': {
+    type: 'Gate',
+    name: 'Gate',
+    description: 'Lets a sound through while it is loud enough and holds the rest back',
+    category: 'The Dynamics Forge',
+    story: 'The last seconds of a channel, and the gate at their end',
+    toneNode: 'Gate',
+    uiComponent: GateUI,
+    plate: true,
+    initialSize: { width: 820, height: 500 },
+    minSize: { width: 360, height: 400 },
+    defaultSettings: { expand: 0, threshold: -40, hysteresis: 4, ratio: 2, range: 80, attack: 0.5, hold: 40, release: 120, lookahead: 2, low: 20, high: 20000, scSourceId: '' },
+    presets: gatePresets
+  },
+  'Multiband': {
+    type: 'Multiband',
+    name: 'Multiband',
+    description: 'A compressor for every part of the spectrum',
+    category: 'The Dynamics Forge',
+    story: 'Every part of a sound, pressed on its own',
+    toneNode: 'Multiband',
+    uiComponent: MultibandUI,
+    plate: true,
+    initialSize: { width: 880, height: 530 },
+    minSize: { width: 380, height: 420 },
+    defaultSettings: {
+      count: 3, cut1: 150, cut2: 2500, cut3: 7000, knee: 6, wet: 1, output: 0,
+      ...Object.fromEntries([1, 2, 3, 4].flatMap((i) => Object.entries({ On: 1, Threshold: -24, Ratio: 2, Attack: 15, Release: 150, Gain: 0 }).map(([key, value]) => [`band${i}${key}`, value])))
+    },
+    presets: multibandPresets
   },
   'TransientDesigner': {
     type: 'TransientDesigner',

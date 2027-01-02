@@ -89,7 +89,7 @@ export async function renderPart(clips, song, [from, to]) {
 }
 
 // What these do follows from the sound that arrives. Others look at notes, at other channels or at the time of the song
-const BY_SOUND = new Set(['MultiBandEQ', 'Imager', 'Limiter', 'Maximizer', 'Clipper', 'Compressor', 'Saturator', 'BassEnhancer808', 'DeEsser', 'OTT', 'Spectrum', 'Spectrogram', 'Loudness', 'StereoField', 'Scope']);
+const BY_SOUND = new Set(['MultiBandEQ', 'Imager', 'Limiter', 'Maximizer', 'Clipper', 'Compressor', 'Saturator', 'BassEnhancer808', 'DeEsser', 'OTT', 'Gate', 'Multiband', 'Spectrum', 'Spectrogram', 'Loudness', 'StereoField', 'Scope']);
 /** Can this chain be tried on a recording of what arrives at it? */
 export const worksBySound = (effects) => effects.every((fx) => fx.bypass || (BY_SOUND.has(fx.type) && !fx.settings?.scSourceId));
 

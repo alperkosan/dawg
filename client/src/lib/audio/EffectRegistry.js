@@ -131,6 +131,27 @@ export class EffectRegistry {
       ]
     });
 
+    const plain = (list) => list.map(([name, defaultValue, minValue, maxValue]) => ({ name, defaultValue, minValue, maxValue }));
+    this.register('Gate', {
+      workletPath: '/worklets/effects/gate-processor.js',
+      processorName: 'gate-processor',
+      inputs: 2, // the second one hears the channel in scSourceId
+      parameters: plain([
+        ['expand', 0, 0, 1], ['threshold', -40, -80, 0], ['hysteresis', 4, 0, 20], ['ratio', 2, 1, 10], ['range', 80, 0, 80], // dB taken, 80 is silence
+        ['attack', 0.5, 0.05, 100], ['hold', 40, 0, 1000], ['release', 120, 5, 3000], ['lookahead', 2, 0, 10], // ms
+        ['low', 20, 20, 4000], ['high', 20000, 200, 20000] // Hz, of what it listens to
+      ])
+    });
+
+    this.register('Multiband', {
+      workletPath: '/worklets/effects/multiband-processor.js',
+      processorName: 'multiband-processor',
+      parameters: plain([
+        ['count', 3, 2, 4], ['cut1', 150, 30, 16000], ['cut2', 2500, 30, 16000], ['cut3', 7000, 30, 16000], ['knee', 6, 0, 24], ['wet', 1, 0, 1], ['output', 0, -24, 24],
+        ...[1, 2, 3, 4].flatMap((i) => [['On', 1, 0, 1], ['Threshold', -24, -60, 0], ['Ratio', 2, 1, 20], ['Attack', 15, 0.1, 200], ['Release', 150, 5, 2000], ['Gain', 0, -18, 18]].map(([name, ...rest]) => [`band${i}${name}`, ...rest]))
+      ])
+    });
+
     // Transient Designer
     this.register('TransientDesigner', {
       workletPath: '/worklets/effects/transient-designer-processor.js',
@@ -759,6 +780,20 @@ export class EffectRegistry {
         features: ['Follows the voice', 'No latency'],
         complexity: 'simple',
         cpuUsage: 'low'
+      },
+      'Gate': {
+        category: 'dynamics-forge',
+        version: '1.0',
+        features: ['Gate and Expander', 'Sidechain', 'Lookahead'],
+        complexity: 'intermediate',
+        cpuUsage: 'low'
+      },
+      'Multiband': {
+        category: 'dynamics-forge',
+        version: '1.0',
+        features: ['Two to Four Bands', 'Level Sum', 'No latency'],
+        complexity: 'advanced',
+        cpuUsage: 'medium'
       },
       'TransientDesigner': {
         category: 'dynamics-forge',
