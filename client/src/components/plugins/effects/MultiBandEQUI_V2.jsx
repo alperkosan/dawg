@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { EQCalculations } from '@/lib/audio/EQCalculations';
+import { keySources } from '@/lib/audio/mixerRoutes';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { useMixerStore } from '@/store/useMixerStore';
 import { cutPeak, cutQ, placeOf, slopeOf } from '../../../../public/worklets/eq-bands.js';
@@ -442,10 +443,10 @@ export default function MultiBandEQUI(props) {
   // One key channel per EQ (scSourceId); each dynamic band chooses whether it listens to it
   const keyed = dynamic && band.key === 'side';
   const keyOptions = useMemo(() => {
-    const list = [{ value: '', label: 'This channel' }, ...others];
+    const list = [{ value: '', label: 'This channel' }, ...keySources(tracks, p.trackId, v.scSourceId).map((t) => ({ value: t.id, label: t.name }))];
     if (keyed && !others.some((o) => o.value === v.scSourceId)) list.push({ value: v.scSourceId || '-', label: 'No channel' });
     return list;
-  }, [others, keyed, v.scSourceId]);
+  }, [others, tracks, p.trackId, keyed, v.scSourceId]);
   const listenTo = (id) => {
     if (id === '-' || !band) return;
     latest.current = latest.current.map((b) => (b.id === band.id ? { ...b, key: id ? 'side' : 'self' } : b));

@@ -968,6 +968,7 @@ export const useMixerStore = create((set, get) => ({
    * @param {string|null} sourceId - the one it listens to, null to end it
    */
   setSidechain: (trackId, sourceId) => {
+    if (sourceId && wouldLoop(get().mixerTracks, sourceId, trackId)) return;
     const compressors = (get().mixerTracks.find((t) => t.id === trackId)?.insertEffects || []).filter((fx) => fx.type === 'Compressor');
     const keyed = compressors.find((fx) => fx.settings?.scEnable);
     const key = { scSourceId: sourceId || '', scEnable: sourceId ? 1 : 0 };

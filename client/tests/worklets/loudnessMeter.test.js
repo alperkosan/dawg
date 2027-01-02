@@ -77,17 +77,17 @@ describe('the meter', () => {
 describe('the plugin', () => {
   let Meter, sent;
   beforeAll(async () => { vi.stubGlobal('sampleRate', RATE); vi.stubGlobal('currentFrame', 0); vi.stubGlobal('AudioWorkletProcessor', class { port = { postMessage: (m) => sent.push(m) }; }); vi.stubGlobal('registerProcessor', (_, c) => { Meter = c; }); await import('../../public/worklets/effects/meter-processor.js'); });
-  const run = (node, x, y = x, key = null) => { const out = [new Float32Array(x.length), new Float32Array(x.length)]; for (let i = 0; i + 128 <= x.length; i += 128) { globalThis.currentFrame = i; const o = [new Float32Array(128), new Float32Array(128)]; node.process([[x.subarray(i, i + 128), y.subarray(i, i + 128)], key ? [key.subarray(i, i + 128)] : []], [o]); o.forEach((v, s) => out[s].set(v, i)); } return out; };
+  const run = (node, x, y = x) => { const out = [new Float32Array(x.length), new Float32Array(x.length)]; for (let i = 0; i + 128 <= x.length; i += 128) { globalThis.currentFrame = i; const o = [new Float32Array(128), new Float32Array(128)]; node.process([[x.subarray(i, i + 128), y.subarray(i, i + 128)]], [o]); o.forEach((v, s) => out[s].set(v, i)); } return out; };
 
   it.each(['Spectrum', 'Loudness'])('%s lets the sound through bit for bit', (effectType) => {
     sent = []; const node = new Meter({ processorOptions: { effectType } }), x = tones([[0.2, -6]]).map((v, i) => v + 1e-9 * i), y = x.map((v) => -v * 0.3); node.port.onmessage({ data: { type: 'watch', on: true } });
     const out = run(node, x, y), end = x.length - (x.length % 128); expect(out[0].subarray(0, end)).toEqual(x.subarray(0, end)); expect(out[1].subarray(0, end)).toEqual(y.subarray(0, end));
   });
   it('shows every sample once and in order, and nothing while nobody looks', () => {
-    sent = []; const node = new Meter({ processorOptions: { effectType: 'Scope' } }), x = Float32Array.from({ length: 12800 }, (_, i) => i / 12800), key = x.map((v) => -v);
+    sent = []; const node = new Meter({ processorOptions: { effectType: 'Scope' } }), x = Float32Array.from({ length: 12800 }, (_, i) => i / 12800);
     run(node, x); expect(sent).toEqual([]);
-    node.port.onmessage({ data: { type: 'watch', on: true } }); run(node, x, x, key);
-    const got = []; let frame = 0; for (const m of sent) { expect(m.type).toBe('sound'); expect(m.frame).toBe(frame); expect(m.sides).toBe(4); frame += m.used; got.push(...m.data.subarray(0, m.used)); expect(m.data[3 * 1024 + 5]).toBe(-m.data[5]); }
+    node.port.onmessage({ data: { type: 'watch', on: true } }); run(node, x, x.map((v) => -v));
+    const got = []; let frame = 0; for (const m of sent) { expect(m.type).toBe('sound'); expect(m.frame).toBe(frame); expect(m.sides).toBe(2); frame += m.used; got.push(...m.data.subarray(0, m.used)); expect(m.data[1024 + 5]).toBe(-m.data[5]); }
     expect(Float32Array.from(got)).toEqual(x.subarray(0, got.length)); expect(got.length).toBeGreaterThan(12800 - 1025);
   });
   it('measures loudness while its window is closed', () => {

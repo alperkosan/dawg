@@ -26,7 +26,7 @@ export const METERS = {
     ['broadcast', 'Broadcast (EBU R 128)', 'Target -23 LUFS', { target: -23, range: 54 }],
   ]),
   StereoField: plugin('StereoField', StereoFieldUI, { zoom: 6, window: 0.6, freeze: 0 }),
-  Scope: plugin('Scope', ScopeUI, { span: 1, zoom: 0, sides: 'mix', freeze: 0 }, [
+  Scope: plugin('Scope', ScopeUI, { span: 1, zoom: 0, sides: 'mix', over: '', freeze: 0 }, [
     ['kick', 'Kick against bass', 'One beat, large', { span: 1, zoom: 6 }],
     ['bar', 'A whole bar', 'Every hit of it', { span: 4 }],
   ]),
