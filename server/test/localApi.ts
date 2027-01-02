@@ -72,6 +72,7 @@ export async function startLocalApi(options: { port?: number; env?: Record<strin
     JWT_SECRET: randomBytes(32).toString('hex'),
     COOKIE_SECRET: randomBytes(32).toString('hex'),
     RATE_LIMIT_MAX: '100000',
+    DB_POOL_MAX: '1', // the database in memory mixes up queries that run side by side
     ...options.env,
   };
   const log: string[] = [];

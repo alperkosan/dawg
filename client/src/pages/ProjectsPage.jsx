@@ -102,7 +102,7 @@ export default function ProjectsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn, user?.id, inTrash]);
   useEffect(() => {
-    if (signedIn) apiClient.getStorageQuota(QUIET).then(setQuota, () => {}); // the page does without it
+    if (signedIn) apiClient.getStorageQuota().then(setQuota, () => {}); // the page does without it
   }, [signedIn, user?.id]);
 
   const shown = useMemo(() => {

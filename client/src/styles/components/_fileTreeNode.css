@@ -43,6 +43,8 @@
   color: var(--zenith-text-primary);
 }
 
+.file-node--busy { opacity: 0.45; }
+
 .file-node__toggler {
   width: 14px;
   height: 14px;
