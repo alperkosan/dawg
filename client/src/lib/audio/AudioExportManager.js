@@ -1252,6 +1252,7 @@ export class AudioExportManager {
    * @param {(share: number) => void} [onProgress] 0 to 1
    * @param {{ includeEffects?: boolean, sampleRate?: number, bpm?: number, part?: [number, number], dry?: boolean }} [options]
    *   `part`: only this stretch, in seconds of the song, as it sounds there. `dry`: as it arrives at the master.
+   *   `onChannels`: is given every mixer channel too, as it arrives at the master: Map of id to its two sides, null when silent.
    * @returns {Promise<AudioBuffer>}
    */
   async renderSong(onProgress = null, options = {}) {
@@ -1304,6 +1305,7 @@ export class AudioExportManager {
       applyMasterVolume: !dry,
       tailMode: 'leave',
       pcmViewOnly: options.pcmViewOnly,
+      onChannels: options.onChannels,
       rangeStartBeats: 0,
       onProgress: onProgress && (({ progress }) => onProgress(before + (1 - before) * progress)),
     };

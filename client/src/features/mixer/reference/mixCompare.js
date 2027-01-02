@@ -1,5 +1,5 @@
 /** Turns two measurements into what is worth changing, the most noticeable first. */
-import { BANDS } from './mixMeasure';
+import { BANDS } from './mixMeasure.js';
 
 /** Differences smaller than this are not heard as one, in dB. */
 const HEARD = { loud: 1.5, width: 3, punch: 2, sub: 4, air: 4 };

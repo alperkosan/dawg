@@ -22,3 +22,5 @@ pnpm-debug.log*
 *.njsproj
 *.sln
 .DS_Store
+# What `npm run studio` writes
+studio-out/
