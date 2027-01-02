@@ -701,17 +701,12 @@
   color: var(--zenith-text-primary, #f2efea);
 }
 
-.projects-modal__warning {
-  color: var(--zenith-error, #d9462f) !important;
-  font-family: var(--zenith-font-mono, 'JetBrains Mono', monospace);
-  font-size: 11.5px !important;
-}
-
 .projects-modal__field {
+  display: block;
   margin-bottom: 14px;
 }
 
-.projects-modal__field label {
+.projects-modal__field > span {
   display: block;
   margin-bottom: 6px;
   font-family: var(--zenith-font-mono, 'JetBrains Mono', monospace);
@@ -738,12 +733,6 @@
 .projects-modal__field textarea:focus {
   outline: none;
   border-color: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.6);
-}
-
-.projects-modal__row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
 }
 
 .projects-modal__actions {
@@ -876,4 +865,45 @@
 
 .projects-publish-progress__steps > div.completed span {
   color: var(--zenith-accent-hot, #d9462f);
+}
+
+/* Limits, waiting and failures */
+.projects-page__storage { width: 190px; }
+
+.projects-page__hint {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: var(--zenith-text-secondary);
+}
+
+.projects-page__card .storage-meter { margin: 10px 0 0; }
+
+.projects-page__card-actions button:disabled,
+.projects-page__button:disabled,
+.projects-modal__close:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.projects-modal:focus { outline: none; }
+
+.projects-modal__error {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--zenith-error);
+}
+
+.projects-modal__body .projects-modal__note {
+  margin: -6px 0 14px;
+  font-size: 12px;
+}
+
+.projects-modal__saving {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--zenith-text-secondary);
 }

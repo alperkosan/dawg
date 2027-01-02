@@ -241,9 +241,9 @@ class ApiClient {
         finishApiRequest(telemetry, { status: 'CANCELLED' });
         throw error;
       }
-      if (limit?.aborted) error = Object.assign(new Error('The server did not answer in time'), { code: 'TIMEOUT' });
-      finishApiRequest(telemetry, { status: 'NET_ERR', error: error?.message || 'Network error' });
-      throw error;
+      const failure = limit?.aborted ? Object.assign(new Error('The server did not answer in time'), { code: 'TIMEOUT' }) : error;
+      finishApiRequest(telemetry, { status: 'NET_ERR', error: failure?.message || 'Network error' });
+      throw failure;
     }
 
     if (!response.ok) {
@@ -384,10 +384,8 @@ class ApiClient {
   }
 
   // Assets endpoints
-  async getStorageQuota() {
-    return this.request('/assets/quota', {
-      method: 'GET',
-    });
+  async getStorageQuota(options) {
+    return this.request('/assets/quota', options);
   }
 
   async listAssets(params = {}) {

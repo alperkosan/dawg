@@ -197,7 +197,7 @@ export async function projectRoutes(server: FastifyInstance) {
     const { body: sent, large } = await withUploadedData(request.body, userId);
     const project = await createProject({ userId, ...CreateProjectSchema.parse(sent) });
     reply.code(201);
-    return { project: { ...projectJson(project), ...(!large && { projectData: project.project_data }) } };
+    return { project: { ...projectJson(project), dataBytes: project.data_bytes, ...(!large && { projectData: project.project_data }) } };
   });
 
   // Get project by ID (optional auth - public projects can be accessed without login)
@@ -241,7 +241,7 @@ export async function projectRoutes(server: FastifyInstance) {
       ...changes,
       ...(previewAudioRenderedAt && { previewAudioRenderedAt: new Date(previewAudioRenderedAt) }),
     });
-    return { project: projectJson(project) };
+    return { project: { ...projectJson(project), dataBytes: project.data_bytes } };
   });
 
   // One project to the trash

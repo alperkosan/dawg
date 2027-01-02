@@ -160,6 +160,16 @@ export const projectService = {
     }
   },
 
+  /** Every project, however many there are: the server hands out a thousand at a time. */
+  async listAllProjects(params = {}, options) {
+    const projects = [];
+    for (let page = 1; ; page++) {
+      const answer = await apiClient.getProjects({ ...params, limit: 1000, page }, options);
+      projects.push(...(answer.projects || []));
+      if (page >= (answer.pagination?.totalPages ?? 1)) return { ...answer, projects };
+    }
+  },
+
   /**
    * Delete project
    */

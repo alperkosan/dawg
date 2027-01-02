@@ -2,16 +2,18 @@
  * Projects Vault Page — Nocturnal Underground Studio Session Manager
  */
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLocale } from '../store/useLocaleStore';
 import { NEW_PROJECT, useOpenStudio } from '../hooks/useOpenStudio';
 import { projectService } from '../services/projectService';
-import { apiClient } from '../services/api.js';
+import { apiClient, failureReason } from '../services/api.js';
 import { savesDone } from '../lib/project/pendingSaves';
 import ConfirmationModal from '../components/common/ConfirmationModal';
 import DawgLogo from '../components/common/DawgLogo';
+import StorageMeter from '../components/common/StorageMeter';
+import { formatBytes, fullness } from '../lib/utils/formatBytes';
 import {
   FolderOpen,
   Edit,
@@ -32,6 +34,8 @@ import {
   ExternalLink,
   AlertCircle,
   RefreshCw,
+  RotateCcw,
+  HardDrive,
   CheckCircle2,
 } from 'lucide-react';
 import CollabCredits from '../features/media_panel/components/User/CollabCredits';
@@ -41,252 +45,209 @@ import './ProjectsPage.css';
 // MAX_PREVIEW_SIZE in server/src/services/chunkedUpload.ts
 const MAX_PREVIEW_MB = 100;
 
+const QUIET = { suppressToasts: true };
+const UNDO_MS = 10_000;
+
 export default function ProjectsPage() {
   const navigate = useNavigate();
   const openStudio = useOpenStudio();
   const { user, isAuthenticated, isGuest } = useAuthStore();
   const { locale, t } = useLocale();
   const [projects, setProjects] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [trash, setTrash] = useState(null); // null: not asked for yet
+  const [maxDataBytes, setMaxDataBytes] = useState(null);
+  const [quota, setQuota] = useState(null);
+  const [loading, setLoading] = useState('loading'); // 'loading' | 'ready' | 'failed', of the list on screen
   const [searchQuery, setSearchQuery] = useState('');
-  const [visibilityFilter, setVisibilityFilter] = useState('all');
-  const [selectedProject, setSelectedProject] = useState(null);
-  const [selectedProjects, setSelectedProjects] = useState(new Set());
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [showShareModal, setShowShareModal] = useState(false);
-  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const [picked, setPicked] = useState(new Set());
+  // One window at a time: { kind: 'edit' | 'share' | 'publish', id } or { kind: 'trash' | 'purge', projects, busy, error }
+  const [dialog, setDialog] = useState(null);
+  const [busyIds, setBusyIds] = useState(new Set()); // cards whose button waits for the server
   const [publishProgress, setPublishProgress] = useState({ progress: 0, status: '', error: null });
   const [copiedShareUrl, setCopiedShareUrl] = useState(null);
+  const inTrash = filter === 'trash';
+  const newestLoad = useRef(0);
 
-  const [confirmationModal, setConfirmationModal] = useState({
-    isOpen: false,
-    title: '',
-    message: '',
-    confirmText: 'Onayla',
-    cancelText: 'Vazgeç',
-    variant: 'default',
-    onConfirm: null,
-  });
+  const closeDialog = useCallback(() => setDialog(null), []);
+  const nameOf = (project) => project.title || t('projects.untitled');
 
-  const loadProjects = useCallback(async () => {
+  /** @param {boolean} [quietly] The list stays on screen while a fresh one is on its way */
+  const loadList = useCallback(async (which, quietly = false) => {
     if (!user?.id) return;
-    setIsLoading(true);
+    const load = ++newestLoad.current;
+    if (!quietly) setLoading('loading');
     try {
-      const response = await projectService.listProjects({
-        limit: 100,
-        sortBy: 'updated_at',
-        sortOrder: 'desc',
-        userId: user.id,
-      });
-      setProjects(response.projects || []);
+      await savesDone(); // the studio the user has just left still saves
+      const answer = await projectService.listAllProjects(
+        which === 'trash' ? { deleted: true } : { userId: user.id, sortBy: 'updated_at', sortOrder: 'desc' }, QUIET);
+      if (load !== newestLoad.current) return;
+      (which === 'trash' ? setTrash : setProjects)(answer.projects);
+      setMaxDataBytes(answer.maxDataBytes ?? null);
+      setLoading('ready');
     } catch (error) {
-      console.error('Failed to load projects:', error);
-      apiClient.showToast(
-        locale === 'tr' ? `Projeler yüklenemedi: ${error.message}` : `Failed to load projects: ${error.message}`,
-        'error',
-        5000
-      );
-    } finally {
-      setIsLoading(false);
+      if (load !== newestLoad.current) return;
+      if (quietly) apiClient.showToast(`${t('projects.loadFailed')}: ${failureReason(error)}`, 'error', 6000);
+      else setLoading('failed');
     }
-  }, [user?.id, locale]);
+  }, [user?.id, t]);
 
+  const signedIn = isAuthenticated && !isGuest && Boolean(user?.id);
   useEffect(() => {
-    if (isAuthenticated && !isGuest && user?.id) {
-      loadProjects();
-    } else if (!isAuthenticated || isGuest) {
-      navigate('/auth');
-    }
-  }, [isAuthenticated, isGuest, user?.id, navigate, loadProjects]);
+    if (!isAuthenticated || isGuest) navigate('/auth');
+  }, [isAuthenticated, isGuest, navigate]);
+  useEffect(() => {
+    if (signedIn) loadList(inTrash ? 'trash' : 'projects');
+    // Another language is no reason to load again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn, user?.id, inTrash]);
+  useEffect(() => {
+    if (signedIn) apiClient.getStorageQuota(QUIET).then(setQuota, () => {}); // the page does without it
+  }, [signedIn, user?.id]);
 
-  const filteredProjects = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return projects.filter((project) => {
-      if (visibilityFilter === 'public' && !project.isPublic) return false;
-      if (visibilityFilter === 'private' && project.isPublic) return false;
-      if (visibilityFilter === 'collab' && !project.collaborators?.length) return false;
-      if (!q) return true;
-      return (
-        matchesCollaborator(project, q) ||
-        project.title?.toLowerCase().includes(q) ||
-        project.description?.toLowerCase().includes(q) ||
-        project.keySignature?.toLowerCase().includes(q) ||
-        (project.bpm && String(project.bpm).includes(q))
-      );
+  const shown = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase(locale);
+    const has = (text) => text?.toLocaleLowerCase(locale).includes(q);
+    return (inTrash ? trash || [] : projects).filter((project) => {
+      if (filter === 'public' && !project.isPublic) return false;
+      if (filter === 'private' && project.isPublic) return false;
+      if (filter === 'collab' && !project.collaborators?.length) return false;
+      return !q || matchesCollaborator(project, q) || has(project.title) || has(project.description)
+        || has(project.keySignature) || (project.bpm && String(project.bpm).includes(q));
     });
-  }, [projects, searchQuery, visibilityFilter]);
+  }, [projects, trash, inTrash, searchQuery, filter, locale]);
 
+  // Only what is on screen: a project hidden by a search must not be deleted along with the others
+  const selected = useMemo(() => shown.filter((project) => picked.has(project.id)), [shown, picked]);
+  const allSelected = shown.length > 0 && selected.length === shown.length;
   const publicCount = useMemo(() => projects.filter((p) => p.isPublic).length, [projects]);
 
-  const handleEdit = (project) => {
-    setSelectedProject(project);
-    setShowEditModal(true);
+  const showFilter = (id) => {
+    setFilter(id);
+    if ((id === 'trash') !== inTrash) setPicked(new Set());
+  };
+  const togglePicked = (id) => setPicked((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const toggleAll = () => setPicked(allSelected ? new Set() : new Set(shown.map((p) => p.id)));
+
+  /** What the server answered takes the place of the project in the list. */
+  const replaceProject = useCallback((changed) => {
+    setProjects((list) => list.map((p) => (p.id === changed.id ? { ...p, ...changed } : p)));
+  }, []);
+
+  const change = useCallback(async (id, updates) => {
+    await savesDone();
+    const { project } = await apiClient.updateProject(id, updates, QUIET);
+    replaceProject(project);
+  }, [replaceProject]);
+
+  /** For buttons on a card: the card waits, and a failure is said in the corner. */
+  const changeFromCard = useCallback(async (id, updates, done) => {
+    setBusyIds((ids) => new Set(ids).add(id));
+    try {
+      await change(id, updates);
+      apiClient.showToast(t(done), 'success', 3000);
+      return true;
+    } catch (error) {
+      apiClient.showToast(`${t('projects.updateFailed')}: ${failureReason(error)}`, 'error', 6000);
+      return false;
+    } finally {
+      setBusyIds((ids) => { const rest = new Set(ids); rest.delete(id); return rest; });
+    }
+  }, [change, t]);
+
+  /** Tells in one message how many it was, and in a second one only what did not work. */
+  const report = (names, { done, failed }, [one, many], action) => {
+    if (done.length) {
+      const text = done.length === 1 ? t(one, { name: names.get(done[0]) }) : t(many, { n: done.length });
+      apiClient.showToast(text, 'success', action ? UNDO_MS : 4000, action);
+    }
+    if (failed.length) {
+      const reason = failureReason(failed[0].code === 'SESSION_ACTIVE' ? failed[0] : { status: 404 });
+      apiClient.showToast(t('projects.someFailed', { n: failed.length, reason }), 'warning', 8000);
+    }
   };
 
-  const handleDelete = (project) => {
-    setSelectedProject(project);
-    setShowDeleteModal(true);
+  const restore = async (list) => {
+    const ids = list.map((p) => p.id);
+    setBusyIds((prev) => new Set([...prev, ...ids]));
+    try {
+      const result = await apiClient.changeProjects('restore', ids);
+      setTrash((left) => left?.filter((p) => !result.done.includes(p.id)) ?? null);
+      report(new Map(list.map((p) => [p.id, nameOf(p)])), { ...result, failed: [] }, ['projects.restoredOne', 'projects.restoredMany']);
+      setPicked(new Set());
+      return true;
+    } catch (error) {
+      apiClient.showToast(`${t('projects.restoreFailed')}: ${failureReason(error)}`, 'error', 6000);
+      return false;
+    } finally {
+      setBusyIds((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+    }
   };
 
-  const handleShare = (project) => {
-    setSelectedProject(project);
-    setShowShareModal(true);
+  /** Both ways to delete, one project or a hundred: one request, and the window stays until it is through. */
+  const confirmDelete = async () => {
+    const { kind, projects: doomed } = dialog;
+    setDialog((d) => ({ ...d, busy: true, error: null }));
+    try {
+      await savesDone(); // or a late save meets a project that is gone
+      const result = await apiClient.changeProjects(kind, doomed.map((p) => p.id));
+      const gone = new Set(result.done);
+      (kind === 'purge' ? setTrash : setProjects)((list) => list.filter((p) => !gone.has(p.id)));
+      setPicked(new Set(result.failed.map(({ id }) => id)));
+      setDialog(null);
+      const undone = doomed.filter((p) => gone.has(p.id));
+      report(new Map(doomed.map((p) => [p.id, nameOf(p)])), result, ['projects.deletedOne', 'projects.deletedMany'],
+        kind === 'trash' ? {
+          label: t('projects.undo'),
+          onClick: async () => {
+            apiClient.showToast(t('projects.restoring'), 'info', 3000);
+            if (await restore(undone) && onPage.current) loadList('projects', true);
+          },
+        } : undefined);
+      if (result.failed.length) loadList(inTrash ? 'trash' : 'projects', true);
+    } catch (error) {
+      setDialog((d) => d && { ...d, busy: false, error: `${t('project.deleteFailed')}: ${failureReason(error)}` });
+      // Without an answer nobody knows what was done
+      if (!error.status) loadList(inTrash ? 'trash' : 'projects', true);
+    }
   };
+  const onPage = useRef(true);
+  useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
 
   const handleSaveEdit = async (updates) => {
-    try {
-      await apiClient.updateProject(selectedProject.id, updates);
-      await loadProjects();
-      setShowEditModal(false);
-      setSelectedProject(null);
-      apiClient.showToast(
-        locale === 'tr' ? 'Proje güncellendi' : 'Project updated',
-        'success',
-        3000
-      );
-    } catch (error) {
-      console.error('Failed to update project:', error);
-    }
-  };
-
-  const handleConfirmDelete = async () => {
-    try {
-      await projectService.deleteProject(selectedProject.id);
-      setSelectedProjects((prev) => {
-        const next = new Set(prev);
-        next.delete(selectedProject.id);
-        return next;
-      });
-      await loadProjects();
-      setShowDeleteModal(false);
-      setSelectedProject(null);
-      apiClient.showToast(
-        locale === 'tr' ? 'Proje silindi' : 'Project deleted',
-        'success',
-        3000
-      );
-    } catch (error) {
-      console.error('Failed to delete project:', error);
-    }
-  };
-
-  const handleToggleProjectSelection = (projectId) => {
-    setSelectedProjects((prev) => {
-      const next = new Set(prev);
-      if (next.has(projectId)) next.delete(projectId);
-      else next.add(projectId);
-      return next;
-    });
-  };
-
-  const handleSelectAllProjects = () => {
-    if (selectedProjects.size === filteredProjects.length && filteredProjects.length > 0) {
-      setSelectedProjects(new Set());
-    } else {
-      setSelectedProjects(new Set(filteredProjects.map((p) => p.id)));
-    }
-  };
-
-  const handleDeleteSelectedProjects = () => {
-    if (selectedProjects.size === 0) return;
-    const idsToDelete = Array.from(selectedProjects);
-    const count = idsToDelete.length;
-
-    setConfirmationModal({
-      isOpen: true,
-      title: t('projects.deleteSelected'),
-      message:
-        locale === 'tr'
-          ? `${count} proje kalıcı olarak silinecek. Bu işlem geri alınamaz.`
-          : `Delete ${count} selected project(s)? This action cannot be undone.`,
-      confirmText: t('projects.delete'),
-      cancelText: t('projects.cancel'),
-      variant: 'danger',
-      onConfirm: async () => {
-        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
-        try {
-          await Promise.all(idsToDelete.map((id) => projectService.deleteProject(id)));
-          setSelectedProjects(new Set());
-          await loadProjects();
-          apiClient.showToast(
-            locale === 'tr' ? `${count} proje silindi` : `Deleted ${count} project(s)`,
-            'success',
-            3000
-          );
-        } catch (error) {
-          console.error('Batch delete failed:', error);
-        }
-      },
-    });
+    await change(dialog.id, updates);
+    setDialog(null);
+    apiClient.showToast(t('projects.updated'), 'success', 3000);
   };
 
   const handlePublishDirectly = useCallback(async (project) => {
-    try {
-      await apiClient.updateProject(project.id, { isPublic: true });
-      await loadProjects();
-      setShowPublishModal(false);
-      setShowShareModal(false);
-      setSelectedProject(null);
-      apiClient.showToast(
-        locale === 'tr' ? 'Proje Medya akışında yayınlandı' : 'Project published to Media',
-        'success',
-        3000
-      );
-    } catch (error) {
-      console.error('Direct publish failed:', error);
-    }
-  }, [loadProjects, locale]);
+    if (await changeFromCard(project.id, { isPublic: true }, 'projects.published')) closeDialog();
+  }, [changeFromCard, closeDialog]);
 
   /** Opens the publish window, which renders the song, sends it and publishes the project. */
   const startPublishing = useCallback((project) => {
-    setShowShareModal(false);
-    setSelectedProject(project);
-    setShowPublishModal(true);
-    setPublishProgress({
-      progress: 0,
-      status: locale === 'tr' ? 'Başlatılıyor…' : 'Starting…',
-      error: null,
-    });
+    setPublishProgress({ progress: 0, status: locale === 'tr' ? 'Başlatılıyor…' : 'Starting…', error: null });
+    setDialog({ kind: 'publish', id: project.id });
   }, [locale]);
 
-  const handleTogglePublic = useCallback(async (project) => {
-    try {
-      if (!project.isPublic) {
-        // If preview audio is already ready, publish directly without re-rendering
-        if (project.previewAudioStatus === 'ready' && project.previewAudioUrl) {
-          await handlePublishDirectly(project);
-          return;
-        }
-        startPublishing(project);
-      } else {
-        await apiClient.updateProject(project.id, { isPublic: false });
-        await loadProjects();
-        apiClient.showToast(
-          locale === 'tr' ? 'Proje yayından kaldırıldı' : 'Project unpublished',
-          'success',
-          3000
-        );
-      }
-    } catch (error) {
-      console.error(`Failed to toggle publish for project ${project.id}:`, error);
-      apiClient.showToast(
-        locale === 'tr' ? `Güncellenemedi: ${error.message}` : `Failed to update: ${error.message}`,
-        'error',
-        5000
-      );
-    }
-  }, [handlePublishDirectly, loadProjects, locale, startPublishing]);
+  const handleTogglePublic = useCallback((project) => {
+    if (project.isPublic) return changeFromCard(project.id, { isPublic: false }, 'projects.unpublished');
+    // With its audio ready there is nothing to render
+    if (project.previewAudioStatus === 'ready' && project.previewAudioUrl) return handlePublishDirectly(project);
+    return startPublishing(project);
+  }, [changeFromCard, handlePublishDirectly, startPublishing]);
 
   const handleCopyShareUrl = async (project) => {
-    const shareUrl = `${window.location.origin}/daw?project=${project.id}`;
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(shareUrlOf(project));
       setCopiedShareUrl(project.id);
-      apiClient.showToast(t('projects.copied'), 'success', 2000);
       setTimeout(() => setCopiedShareUrl(null), 2000);
     } catch {
-      apiClient.showToast(locale === 'tr' ? 'Kopyalanamadı' : 'Copy failed', 'error', 2000);
+      apiClient.showToast(t('projects.copyFailed'), 'error', 3000);
     }
   };
 
@@ -299,7 +260,7 @@ export default function ProjectsPage() {
 
       setPublishProgress({ progress: 15, status: locale === 'tr' ? 'Proje verileri alınıyor…' : 'Fetching project data…', error: null });
       await savesDone();
-      const projectResponse = await apiClient.getProject(project.id);
+      const projectResponse = await apiClient.getProject(project.id, QUIET);
       const projectData = projectResponse.project;
 
       if (!projectData || !projectData.projectData) {
@@ -346,33 +307,28 @@ export default function ProjectsPage() {
       });
 
       setPublishProgress({ progress: 96, status: locale === 'tr' ? 'Yayınlanıyor…' : 'Publishing…', error: null });
-      await apiClient.updateProject(project.id, { isPublic: true });
+      const { project: published } = await apiClient.updateProject(project.id, { isPublic: true }, QUIET);
+      replaceProject(published);
 
       setPublishProgress({ progress: 100, status: locale === 'tr' ? 'Yayında!' : 'Published!', error: null });
-      await loadProjects();
-
-      setTimeout(() => {
-        setShowPublishModal(false);
-        setSelectedProject(null);
-        apiClient.showToast(
-          locale === 'tr' ? 'Proje Medya akışında yayınlandı' : 'Project published successfully!',
-          'success',
-          3000
-        );
-      }, 900);
+      setTimeout(() => setDialog((d) => (d?.kind === 'publish' && d.id === project.id ? null : d)), 1200);
     } catch (error) {
       console.error('❌ [PUBLISH] Render/upload failed:', error);
       setPublishProgress({
         progress: 0,
         status: locale === 'tr' ? 'Render tamamlanamadı' : 'Render failed',
-        error: error.message || 'Render failed',
+        error: error.status || error.code || error instanceof TypeError ? failureReason(error) : error.message || 'Render failed',
       });
     }
-  }, [loadProjects, locale]);
+  }, [replaceProject, locale]);
 
   if (!isAuthenticated || isGuest) {
     return null;
   }
+
+  const open = dialog?.id && projects.find((p) => p.id === dialog.id);
+  const doomed = dialog?.projects;
+  const doomedPublic = doomed?.filter((p) => p.isPublic).length;
 
   return (
     <div className="projects-page">
@@ -407,6 +363,11 @@ export default function ProjectsPage() {
               </div>
             </div>
 
+            {quota && (
+              <StorageMeter className="projects-page__storage" label={t('storage.sounds')}
+                used={Number(quota.used_bytes)} limit={Number(quota.quota_bytes)} />
+            )}
+
             <button
               type="button"
               className="projects-page__button projects-page__button--primary"
@@ -428,13 +389,14 @@ export default function ProjectsPage() {
               { id: 'public', label: t('projects.filterPublic') },
               { id: 'private', label: t('projects.filterPrivate') },
               { id: 'collab', label: 'Collab' },
+              { id: 'trash', label: t('projects.trash') },
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
-                className={`projects-page__filter-btn ${visibilityFilter === item.id ? 'active' : ''}`}
-                aria-pressed={visibilityFilter === item.id}
-                onClick={() => setVisibilityFilter(item.id)}
+                className={`projects-page__filter-btn ${filter === item.id ? 'active' : ''}`}
+                aria-pressed={filter === item.id}
+                onClick={() => showFilter(item.id)}
               >
                 {item.label}
               </button>
@@ -461,30 +423,24 @@ export default function ProjectsPage() {
               )}
             </div>
 
-            {filteredProjects.length > 0 && (
+            {shown.length > 0 && loading === 'ready' && (
               <div className="projects-page__toolbar-actions">
-                <button
-                  type="button"
-                  className="projects-page__button"
-                  onClick={handleSelectAllProjects}
-                >
+                <button type="button" className="projects-page__button" onClick={toggleAll}>
                   <Check size={14} />
-                  <span>
-                    {selectedProjects.size === filteredProjects.length
-                      ? t('projects.deselectAll')
-                      : t('projects.selectAll')}
-                  </span>
+                  <span>{t(allSelected ? 'projects.deselectAll' : 'projects.selectAll')}</span>
                 </button>
-                {selectedProjects.size > 0 && (
-                  <button
-                    type="button"
-                    className="projects-page__button projects-page__button--danger"
-                    onClick={handleDeleteSelectedProjects}
-                  >
+                {selected.length > 0 && inTrash && (
+                  <button type="button" className="projects-page__button" disabled={selected.some((p) => busyIds.has(p.id))}
+                    onClick={() => restore(selected)}>
+                    <RotateCcw size={14} />
+                    <span>{t('projects.restoreSelected')} ({selected.length})</span>
+                  </button>
+                )}
+                {selected.length > 0 && (
+                  <button type="button" className="projects-page__button projects-page__button--danger"
+                    onClick={() => setDialog({ kind: inTrash ? 'purge' : 'trash', projects: selected })}>
                     <Trash2 size={14} />
-                    <span>
-                      {t('projects.deleteSelected')} ({selectedProjects.size})
-                    </span>
+                    <span>{t(inTrash ? 'projects.purge' : 'projects.deleteSelected')} ({selected.length})</span>
                   </button>
                 )}
               </div>
@@ -496,14 +452,28 @@ export default function ProjectsPage() {
       {/* Main Content */}
       <div className="projects-page__scroll">
       <main className="projects-page__content">
-        {isLoading ? (
-          <div className="projects-page__state">
+        {inTrash && <p className="projects-page__hint">{t('projects.trashHint')}</p>}
+        {loading === 'loading' ? (
+          <div className="projects-page__state" role="status">
             <Loader2 size={24} className="spinner" />
             <span>{t('projects.loading')}</span>
           </div>
-        ) : filteredProjects.length === 0 ? (
+        ) : loading === 'failed' ? (
+          <div className="projects-page__state" role="alert">
+            <AlertCircle size={28} />
+            <h3>{t('projects.loadFailed')}</h3>
+            <button type="button" className="projects-page__button" onClick={() => loadList(inTrash ? 'trash' : 'projects')}>
+              {t('projects.retry')}
+            </button>
+          </div>
+        ) : shown.length === 0 && inTrash && !searchQuery ? (
           <div className="projects-page__state">
-            {searchQuery || visibilityFilter !== 'all' ? (
+            <Trash2 size={28} />
+            <h3>{t('projects.trashEmpty')}</h3>
+          </div>
+        ) : shown.length === 0 ? (
+          <div className="projects-page__state">
+            {searchQuery || filter !== 'all' ? (
               <>
                 <Search size={28} />
                 <h3>{t('projects.emptySearch')}</h3>
@@ -513,7 +483,7 @@ export default function ProjectsPage() {
                   className="projects-page__button"
                   onClick={() => {
                     setSearchQuery('');
-                    setVisibilityFilter('all');
+                    setFilter('all');
                   }}
                 >
                   {t('projects.filterAll')}
@@ -536,10 +506,12 @@ export default function ProjectsPage() {
           </div>
         ) : (
           <div className="projects-page__grid">
-            {filteredProjects.map((project) => {
-              const isSelected = selectedProjects.has(project.id);
-              const dateStr = project.updatedAt
-                ? new Date(project.updatedAt).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US', {
+            {shown.map((project) => {
+              const isSelected = picked.has(project.id);
+              const isBusy = busyIds.has(project.id);
+              const date = inTrash ? project.deletedAt : project.updatedAt;
+              const dateStr = date
+                ? new Date(date).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US', {
                     day: '2-digit',
                     month: 'short',
                     year: 'numeric',
@@ -550,13 +522,15 @@ export default function ProjectsPage() {
                 <article
                   key={project.id}
                   className={`projects-page__card ${isSelected ? 'projects-page__card--selected' : ''}`}
+                  aria-busy={isBusy}
                 >
                   <div className="projects-page__card-top">
                     <label className="projects-page__checkbox-label">
                       <input
                         type="checkbox"
                         checked={isSelected}
-                        onChange={() => handleToggleProjectSelection(project.id)}
+                        onChange={() => togglePicked(project.id)}
+                        aria-label={t('projects.select', { name: nameOf(project) })}
                         onClick={(e) => e.stopPropagation()}
                         className="projects-page__checkbox-input"
                       />
@@ -593,7 +567,7 @@ export default function ProjectsPage() {
 
                   <div className="projects-page__card-body">
                     <h3 className="projects-page__card-title">
-                      {project.title || t('projects.untitled')}
+                      {nameOf(project)}
                     </h3>
                     <CollabCredits collaborators={project.collaborators} />
                     {project.description && (
@@ -627,8 +601,31 @@ export default function ProjectsPage() {
                       <Heart size={12} />
                       {project.likeCount || 0}
                     </span>
+                    {project.dataBytes != null && maxDataBytes && fullness(project.dataBytes, maxDataBytes) === 'roomy' && (
+                      <span title={t('projects.size', { size: formatBytes(project.dataBytes, locale), limit: formatBytes(maxDataBytes, locale) })}>
+                        <HardDrive size={12} />
+                        {formatBytes(project.dataBytes, locale)}
+                      </span>
+                    )}
                   </div>
+                  {project.dataBytes != null && maxDataBytes && fullness(project.dataBytes, maxDataBytes) !== 'roomy' && (
+                    <ProjectFullness project={project} limit={maxDataBytes} t={t} locale={locale} />
+                  )}
 
+                  {inTrash ? (
+                    <div className="projects-page__card-actions">
+                      <button type="button" className="projects-page__action-btn projects-page__action-btn--primary" disabled={isBusy}
+                        onClick={() => restore([project])}>
+                        {isBusy ? <Loader2 size={13} className="spinner" /> : <RotateCcw size={13} />}
+                        <span>{t(isBusy ? 'projects.restoring' : 'projects.restore')}</span>
+                      </button>
+                      <button type="button" className="projects-page__action-btn projects-page__action-btn--danger" disabled={isBusy}
+                        title={t('projects.purge')} aria-label={t('projects.purge')}
+                        onClick={() => setDialog({ kind: 'purge', projects: [project] })}>
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ) : (
                   <div className="projects-page__card-actions">
                     <button
                       type="button"
@@ -641,16 +638,19 @@ export default function ProjectsPage() {
                     <button
                       type="button"
                       className="projects-page__action-btn"
-                      onClick={() => handleEdit(project)}
+                      disabled={isBusy}
+                      onClick={() => setDialog({ kind: 'edit', id: project.id })}
                       title={t('projects.edit')}
+                      aria-label={t('projects.edit')}
                     >
                       <Edit size={13} />
                     </button>
                     <button
                       type="button"
                       className="projects-page__action-btn"
-                      onClick={() => handleShare(project)}
+                      onClick={() => setDialog({ kind: 'share', id: project.id })}
                       title={t('projects.share')}
+                      aria-label={t('projects.share')}
                     >
                       <Share2 size={13} />
                     </button>
@@ -668,20 +668,25 @@ export default function ProjectsPage() {
                     <button
                       type="button"
                       className={`projects-page__action-btn ${project.isPublic ? 'projects-page__action-btn--active' : ''}`}
+                      disabled={isBusy}
                       onClick={() => handleTogglePublic(project)}
                       title={project.isPublic ? t('projects.unpublish') : t('projects.publish')}
+                      aria-label={project.isPublic ? t('projects.unpublish') : t('projects.publish')}
                     >
-                      {project.isPublic ? <EyeOff size={13} /> : <Eye size={13} />}
+                      {isBusy ? <Loader2 size={13} className="spinner" /> : project.isPublic ? <EyeOff size={13} /> : <Eye size={13} />}
                     </button>
                     <button
                       type="button"
                       className="projects-page__action-btn projects-page__action-btn--danger"
-                      onClick={() => handleDelete(project)}
+                      disabled={isBusy}
+                      onClick={() => setDialog({ kind: 'trash', projects: [project] })}
                       title={t('projects.delete')}
+                      aria-label={t('projects.delete')}
                     >
                       <Trash2 size={13} />
                     </button>
                   </div>
+                  )}
                 </article>
               );
             })}
@@ -690,211 +695,163 @@ export default function ProjectsPage() {
       </main>
       </div>
 
-      {/* Edit Modal */}
-      {showEditModal && selectedProject && (
-        <EditProjectModal
-          project={selectedProject}
-          onClose={() => {
-            setShowEditModal(false);
-            setSelectedProject(null);
-          }}
-          onSave={handleSaveEdit}
-          t={t}
-        />
+      {dialog?.kind === 'edit' && open && (
+        <EditProjectModal project={open} onClose={closeDialog} onSave={handleSaveEdit} t={t} />
       )}
 
-      {/* Delete Modal */}
-      {showDeleteModal && selectedProject && (
-        <DeleteProjectModal
-          project={selectedProject}
-          onClose={() => {
-            setShowDeleteModal(false);
-            setSelectedProject(null);
-          }}
-          onConfirm={handleConfirmDelete}
-          locale={locale}
-          t={t}
-        />
-      )}
-
-      {/* Share Modal */}
-      {showShareModal && selectedProject && (
+      {dialog?.kind === 'share' && open && (
         <ShareProjectModal
-          project={selectedProject}
-          onClose={() => {
-            setShowShareModal(false);
-            setSelectedProject(null);
-          }}
+          project={open}
+          busy={busyIds.has(open.id)}
+          onClose={closeDialog}
           onCopyUrl={handleCopyShareUrl}
           onTogglePublic={handleTogglePublic}
-          onRefresh={loadProjects}
+          onToggleUnlisted={(project) => changeFromCard(project.id, { isUnlisted: !project.isUnlisted }, 'projects.updated')}
           copiedShareUrl={copiedShareUrl}
           t={t}
         />
       )}
 
-      {/* Publish Modal */}
-      {showPublishModal && selectedProject && (
+      {dialog?.kind === 'publish' && open && (
         <PublishModal
-          project={selectedProject}
+          project={open}
           progress={publishProgress}
-          onClose={() => {
-            setShowPublishModal(false);
-            setSelectedProject(null);
-            setPublishProgress({ progress: 0, status: '', error: null });
-          }}
+          onClose={closeDialog}
           onPublish={handlePublishWithRender}
-          onPublishDirect={() => handlePublishDirectly(selectedProject)}
+          onPublishDirect={() => handlePublishDirectly(open)}
+          busy={busyIds.has(open.id)}
           locale={locale}
           t={t}
         />
       )}
 
       <ConfirmationModal
-        isOpen={confirmationModal.isOpen}
-        title={confirmationModal.title}
-        message={confirmationModal.message}
-        confirmText={confirmationModal.confirmText}
-        cancelText={confirmationModal.cancelText}
-        variant={confirmationModal.variant}
-        onConfirm={() => {
-          if (confirmationModal.onConfirm) {
-            confirmationModal.onConfirm();
-          }
-          setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
-        }}
-        onCancel={() => setConfirmationModal((prev) => ({ ...prev, isOpen: false }))}
+        isOpen={Boolean(doomed)}
+        variant="danger"
+        title={t(dialog?.kind === 'purge' ? 'projects.purgeTitle' : doomed?.length > 1 ? 'projects.deleteSelected' : 'projects.deleteTitle')}
+        message={doomed && (
+          <>
+            <p>
+              {doomed.length === 1
+                ? t(dialog.kind === 'purge' ? 'projects.purgeOne' : 'projects.deleteOneText', { name: nameOf(doomed[0]) })
+                : t(dialog.kind === 'purge' ? 'projects.purgeMany' : 'projects.deleteManyText', { n: doomed.length })}
+            </p>
+            {dialog.kind === 'trash' && doomedPublic > 0 && (
+              <p>{doomed.length === 1 ? t('project.deletePublic') : t('projects.deletePublished', { n: doomedPublic })}</p>
+            )}
+          </>
+        )}
+        busy={dialog?.busy}
+        busyText={doomed?.length > 1 ? t('projects.deletingMany', { n: doomed.length }) : t('project.deleting')}
+        error={dialog?.error}
+        confirmText={t(dialog?.kind === 'purge' ? 'projects.purge' : 'projects.delete')}
+        cancelText={t('projects.cancel')}
+        onConfirm={confirmDelete}
+        onCancel={closeDialog}
       />
     </div>
   );
 }
 
+const shareUrlOf = (project) => `${window.location.origin}/daw?project=${project.id}`;
+
+function ProjectFullness({ project, limit, t, locale }) {
+  return (
+    <StorageMeter used={project.dataBytes} limit={limit}
+      label={t('projects.sizeLabel')}
+      note={t('projects.sizeNote', { limit: formatBytes(limit, locale) })} />
+  );
+}
+
+/** The frame of a window on this page. While `busy` nothing closes it. */
+function Window({ title, onClose, busy = false, closable = true, children }) {
+  const { t } = useLocale();
+  const titleId = useId();
+  const frame = useRef(null);
+  const canClose = closable && !busy;
+  const close = useRef(null);
+  close.current = canClose ? onClose : null;
+
+  useEffect(() => {
+    const before = document.activeElement;
+    if (!frame.current.contains(before)) frame.current.focus();
+    const onKey = (e) => { if (e.key === 'Escape') close.current?.(); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (before?.isConnected) before.focus();
+    };
+  }, []);
+
+  return (
+    // Pressed on the ground, not released there: selecting text in a field may end outside
+    <div className="projects-modal-overlay" onPointerDown={(e) => { if (e.target === e.currentTarget) close.current?.(); }}>
+      <div className="projects-modal" ref={frame} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-busy={busy} tabIndex={-1}>
+        <div className="projects-modal__header">
+          <h2 id={titleId}>{title}</h2>
+          {closable && (
+            <button type="button" className="projects-modal__close" aria-label={t('projects.close')} disabled={busy} onClick={onClose}>
+              <X size={16} />
+            </button>
+          )}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** The tempo is not here: it belongs to the music and is set in the studio. */
 function EditProjectModal({ project, onClose, onSave, t }) {
-  const [formData, setFormData] = useState({
-    title: project.title || '',
-    description: project.description || '',
-    bpm: project.bpm || '',
-    keySignature: project.keySignature || '',
-  });
+  const [title, setTitle] = useState(project.title || '');
+  const [description, setDescription] = useState(project.description || '');
+  const [keySignature, setKeySignature] = useState(project.keySignature || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.title.trim()) {
-      apiClient.showToast(`${t('projects.fieldTitle')} zorunludur`, 'warning', 3000);
-      return;
+    if (busy || !title.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // null takes them away; left out they would stay as they were
+      await onSave({ title: title.trim(), description: description.trim() || null, keySignature: keySignature.trim() || null });
+    } catch (failure) {
+      setError(`${t('projects.updateFailed')}: ${failureReason(failure)}`);
+      setBusy(false);
     }
-
-    onSave({
-      title: formData.title.trim(),
-      description: formData.description.trim() || undefined,
-      bpm: formData.bpm ? parseFloat(formData.bpm) : undefined,
-      keySignature: formData.keySignature.trim() || undefined,
-    });
   };
 
   return (
-    <div className="projects-modal-overlay" onClick={onClose}>
-      <div className="projects-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="projects-modal__header">
-          <h2>{t('projects.editTitle')}</h2>
-          <button type="button" className="projects-modal__close" onClick={onClose}>
-            <X size={16} />
-          </button>
-        </div>
-        <form className="projects-modal__form" onSubmit={handleSubmit}>
-          <div className="projects-modal__field">
-            <label>{t('projects.fieldTitle')} *</label>
-            <input
-              type="text"
-              value={formData.title}
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-              required
-              maxLength={255}
-            />
-          </div>
-          <div className="projects-modal__field">
-            <label>{t('projects.fieldDesc')}</label>
-            <textarea
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              rows={3}
-              maxLength={5000}
-            />
-          </div>
-          <div className="projects-modal__row">
-            <div className="projects-modal__field">
-              <label>{t('projects.fieldBpm')}</label>
-              <input
-                type="number"
-                min="0.1"
-                max="999"
-                step="any"
-                value={formData.bpm}
-                onChange={(e) => setFormData({ ...formData, bpm: e.target.value })}
-              />
-            </div>
-            <div className="projects-modal__field">
-              <label>{t('projects.fieldKey')}</label>
-              <input
-                type="text"
-                value={formData.keySignature}
-                onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })}
-                placeholder="F Minor, Am, C#m…"
-              />
-            </div>
-          </div>
-          <div className="projects-modal__actions">
-            <button type="button" className="projects-page__button" onClick={onClose}>
-              {t('projects.cancel')}
-            </button>
-            <button type="submit" className="projects-page__button projects-page__button--primary">
-              {t('projects.save')}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-function DeleteProjectModal({ project, onClose, onConfirm, locale, t }) {
-  return (
-    <div className="projects-modal-overlay" onClick={onClose}>
-      <div className="projects-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="projects-modal__header">
-          <h2>{t('projects.deleteTitle')}</h2>
-          <button type="button" className="projects-modal__close" onClick={onClose}>
-            <X size={16} />
-          </button>
-        </div>
-        <div className="projects-modal__body">
-          <p>
-            {locale === 'tr' ? (
-              <>
-                <strong>&ldquo;{project.title || t('projects.untitled')}&rdquo;</strong> projesini silmek istediğine emin misin?
-              </>
-            ) : (
-              <>
-                Delete <strong>&ldquo;{project.title || t('projects.untitled')}&rdquo;</strong>?
-              </>
-            )}
-          </p>
-          <p className="projects-modal__warning">{t('projects.deleteWarning')}</p>
-        </div>
+    <Window title={t('projects.editTitle')} onClose={onClose} busy={busy}>
+      <form className="projects-modal__form" onSubmit={handleSubmit}>
+        <label className="projects-modal__field">
+          <span>{t('projects.fieldTitle')}</span>
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={255} autoFocus />
+        </label>
+        <label className="projects-modal__field">
+          <span>{t('projects.fieldDesc')}</span>
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={5000} />
+        </label>
+        <label className="projects-modal__field">
+          <span>{t('projects.fieldKey')}</span>
+          <input type="text" value={keySignature} onChange={(e) => setKeySignature(e.target.value)} placeholder="F Minor, Am, C#m…" maxLength={10} />
+        </label>
+        {error && <p className="projects-modal__error" role="alert">{error}</p>}
         <div className="projects-modal__actions">
-          <button type="button" className="projects-page__button" onClick={onClose}>
-            {t('projects.cancel')}
-          </button>
-          <button type="button" className="projects-page__button projects-page__button--danger" onClick={onConfirm}>
-            {t('projects.delete')}
+          <button type="button" className="projects-page__button" disabled={busy} onClick={onClose}>{t('projects.cancel')}</button>
+          <button type="submit" className="projects-page__button projects-page__button--primary" disabled={busy || !title.trim()}>
+            {busy && <Loader2 size={14} className="spinner" />}
+            {t(busy ? 'projects.saving' : 'projects.save')}
           </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </Window>
   );
 }
 
-function PublishModal({ project, progress, onClose, onPublish, onPublishDirect, locale, t }) {
+function PublishModal({ project, progress, busy, onClose, onPublish, onPublishDirect, locale, t }) {
   const hasStartedRef = useRef(false);
   const projectIdRef = useRef(null);
 
@@ -917,161 +874,105 @@ function PublishModal({ project, progress, onClose, onPublish, onPublishDirect, 
   const thresholds = [10, 20, 35, 50, 90, 100];
 
   return (
-    <div className="projects-modal-overlay" onClick={isComplete || hasError ? onClose : undefined}>
-      <div className="projects-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="projects-modal__header">
-          <h2>{t('projects.publishingTitle')}</h2>
-          {(isComplete || hasError) && (
-            <button type="button" className="projects-modal__close" onClick={onClose}>
-              <X size={16} />
-            </button>
-          )}
-        </div>
-        <div className="projects-modal__body">
-          <CollabCredits collaborators={project.collaborators} />
-          <div className="projects-publish-progress">
-            <div className="projects-publish-progress__bar">
-              <div
-                className="projects-publish-progress__fill"
-                style={{ width: `${progress.progress}%` }}
-              />
-            </div>
-
-            <div className="projects-publish-progress__status">
-              {hasError ? (
-                <span className="projects-publish-progress__error">
-                  <AlertCircle size={15} />
-                  <span>{progress.error}</span>
-                </span>
-              ) : isComplete ? (
-                <span className="projects-publish-progress__ok">
-                  <CheckCircle2 size={15} />
-                  <span>{progress.status}</span>
-                </span>
-              ) : (
-                <>
-                  <Loader2 size={15} className="spinner" />
-                  <span>{progress.status}</span>
-                </>
-              )}
-            </div>
-
-            <div className="projects-publish-progress__steps">
-              {steps.map((label, idx) => (
-                <div key={label} className={progress.progress >= thresholds[idx] ? 'completed' : ''}>
-                  <span>{String(idx + 1).padStart(2, '0')}</span>
-                  <strong>{label}</strong>
-                </div>
-              ))}
-            </div>
+    <Window title={t('projects.publishingTitle')} onClose={onClose} busy={busy} closable={isComplete || hasError}>
+      <div className="projects-modal__body">
+        <CollabCredits collaborators={project.collaborators} />
+        <div className="projects-publish-progress">
+          <div className="projects-publish-progress__bar">
+            <div
+              className="projects-publish-progress__fill"
+              style={{ width: `${progress.progress}%` }}
+            />
           </div>
-        </div>
-        {(isComplete || hasError) && (
-          <div className="projects-modal__actions">
-            {hasError && (
-              <button
-                type="button"
-                className="projects-page__button projects-page__button--primary"
-                onClick={onPublishDirect}
-              >
-                {t('projects.publishDirect')}
-              </button>
+
+          <div className="projects-publish-progress__status">
+            {hasError ? (
+              <span className="projects-publish-progress__error">
+                <AlertCircle size={15} />
+                <span>{progress.error}</span>
+              </span>
+            ) : isComplete ? (
+              <span className="projects-publish-progress__ok">
+                <CheckCircle2 size={15} />
+                <span>{progress.status}</span>
+              </span>
+            ) : (
+              <>
+                <Loader2 size={15} className="spinner" />
+                <span>{progress.status}</span>
+              </>
             )}
-            <button type="button" className="projects-page__button" onClick={onClose}>
-              {hasError ? t('projects.close') : t('projects.done')}
-            </button>
           </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
-function ShareProjectModal({ project, onClose, onCopyUrl, onTogglePublic, onRefresh, copiedShareUrl, t }) {
-  const [isUnlisted, setIsUnlisted] = useState(Boolean(project.isUnlisted));
-  const [isUpdating, setIsUpdating] = useState(false);
-  const shareUrl = `${window.location.origin}/daw?project=${project.id}`;
-
-  const handleToggleUnlisted = async () => {
-    setIsUpdating(true);
-    try {
-      const next = !isUnlisted;
-      await apiClient.updateProject(project.id, { isUnlisted: next });
-      setIsUnlisted(next);
-      await onRefresh();
-    } catch (error) {
-      console.error('Failed to update unlisted:', error);
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  return (
-    <div className="projects-modal-overlay" onClick={onClose}>
-      <div className="projects-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="projects-modal__header">
-          <h2>{t('projects.shareTitle')}</h2>
-          <button type="button" className="projects-modal__close" onClick={onClose}>
-            <X size={16} />
-          </button>
+          <div className="projects-publish-progress__steps">
+            {steps.map((label, idx) => (
+              <div key={label} className={progress.progress >= thresholds[idx] ? 'completed' : ''}>
+                <span>{String(idx + 1).padStart(2, '0')}</span>
+                <strong>{label}</strong>
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="projects-modal__body">
-          <CollabCredits collaborators={project.collaborators} />
-          <div className="projects-modal__share-url">
-            <input type="text" value={shareUrl} readOnly className="projects-modal__url-input" />
+      </div>
+      {(isComplete || hasError) && (
+        <div className="projects-modal__actions">
+          {hasError && (
             <button
               type="button"
               className="projects-page__button projects-page__button--primary"
-              onClick={() => onCopyUrl(project)}
+              disabled={busy}
+              onClick={onPublishDirect}
             >
-              {copiedShareUrl === project.id ? (
-                <>
-                  <Check size={14} />
-                  <span>{t('projects.copied')}</span>
-                </>
-              ) : (
-                <>
-                  <Copy size={14} />
-                  <span>{t('projects.copy')}</span>
-                </>
-              )}
+              {t('projects.publishDirect')}
             </button>
-          </div>
-
-          <div className="projects-modal__share-options">
-            <label className="projects-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={Boolean(project.isPublic)}
-                disabled={isUpdating}
-                onChange={() => onTogglePublic(project)}
-              />
-              <div>
-                <strong>{t('projects.publishMedia')}</strong>
-                <p>{t('projects.publishMediaDesc')}</p>
-              </div>
-            </label>
-
-            <label className="projects-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={isUnlisted}
-                disabled={isUpdating}
-                onChange={handleToggleUnlisted}
-              />
-              <div>
-                <strong>{t('projects.unlistedLabel')}</strong>
-                <p>{t('projects.unlistedDesc')}</p>
-              </div>
-            </label>
-          </div>
-        </div>
-        <div className="projects-modal__actions">
+          )}
           <button type="button" className="projects-page__button" onClick={onClose}>
-            {t('projects.close')}
+            {hasError ? t('projects.close') : t('projects.done')}
           </button>
         </div>
+      )}
+    </Window>
+  );
+}
+
+function ShareProjectModal({ project, busy, onClose, onCopyUrl, onTogglePublic, onToggleUnlisted, copiedShareUrl, t }) {
+  const copied = copiedShareUrl === project.id;
+  return (
+    <Window title={t('projects.shareTitle')} onClose={onClose} busy={busy}>
+      <div className="projects-modal__body">
+        <CollabCredits collaborators={project.collaborators} />
+        <div className="projects-modal__share-url">
+          <input type="text" value={shareUrlOf(project)} readOnly className="projects-modal__url-input"
+            aria-label={t('projects.share')} onFocus={(e) => e.target.select()} />
+          <button type="button" className="projects-page__button projects-page__button--primary" onClick={() => onCopyUrl(project)}>
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            <span>{t(copied ? 'projects.copied' : 'projects.copy')}</span>
+          </button>
+        </div>
+        {!project.isPublic && !project.isUnlisted && <p className="projects-modal__note">{t('projects.linkPrivate')}</p>}
+
+        <div className="projects-modal__share-options">
+          <label className="projects-modal__checkbox">
+            <input type="checkbox" checked={Boolean(project.isPublic)} disabled={busy} onChange={() => onTogglePublic(project)} />
+            <div>
+              <strong>{t('projects.publishMedia')}</strong>
+              <p>{t('projects.publishMediaDesc')}</p>
+            </div>
+          </label>
+
+          <label className="projects-modal__checkbox">
+            <input type="checkbox" checked={Boolean(project.isUnlisted)} disabled={busy} onChange={() => onToggleUnlisted(project)} />
+            <div>
+              <strong>{t('projects.unlistedLabel')}</strong>
+              <p>{t('projects.unlistedDesc')}</p>
+            </div>
+          </label>
+        </div>
       </div>
-    </div>
+      <div className="projects-modal__actions">
+        {busy && <span className="projects-modal__saving" role="status"><Loader2 size={13} className="spinner" /> {t('projects.saving')}</span>}
+        <button type="button" className="projects-page__button" disabled={busy} onClick={onClose}>{t('projects.close')}</button>
+      </div>
+    </Window>
   );
 }

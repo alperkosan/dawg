@@ -2,6 +2,7 @@
 import React, { useState, useRef } from 'react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { projectService } from '../../services/projectService';
+import { apiClient, failureReason } from '../../services/api.js';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import HeaderMenu from '../layout/HeaderMenu';
 import ConfirmationModal from './ConfirmationModal';
@@ -20,7 +21,10 @@ export default function ProjectSelector({ currentProjectId, title, onProjectSele
   const [error, setError] = useState(null);
   const [doomed, setDoomed] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
   const newestRequest = useRef(0);
+
+  const nameOf = (project) => project.title || t('project.untitled');
 
   const loadProjects = async () => {
     if (!user?.id) return;
@@ -29,18 +33,14 @@ export default function ProjectSelector({ currentProjectId, title, onProjectSele
     setIsLoading(true);
     setError(null);
     try {
-      const response = await projectService.listProjects({
-        userId: user.id,
-        limit: 50,
-        sortBy: 'updated_at',
-        sortOrder: 'desc',
-      });
+      const response = await projectService.listAllProjects(
+        { userId: user.id, sortBy: 'updated_at', sortOrder: 'desc' }, { suppressToasts: true });
       if (request === newestRequest.current) setProjects(response.projects || []);
     } catch (err) {
       console.error('Failed to load projects:', err);
-      setError('project.loadFailed');
+      if (request === newestRequest.current) setError('project.loadFailed');
     } finally {
-      setIsLoading(false);
+      if (request === newestRequest.current) setIsLoading(false);
     }
   };
 
@@ -59,17 +59,28 @@ export default function ProjectSelector({ currentProjectId, title, onProjectSele
     }
   };
 
+  const undoDelete = async (project) => {
+    try {
+      await apiClient.changeProjects('restore', [project.id]);
+      showToast(t('projects.restoredOne', { name: nameOf(project) }), 'success');
+    } catch (err) {
+      showToast(`${t('projects.restoreFailed')}: ${failureReason(err)}`, 'error', 6000);
+    }
+  };
+
   const deleteProject = async () => {
     setIsDeleting(true);
+    setDeleteError(null);
     try {
       await onDeleteProject(doomed.id);
       newestRequest.current++; // a list asked for earlier still has it
       setIsLoading(false);
       setProjects((list) => list.filter((p) => p.id !== doomed.id));
       setDoomed(null);
-      showToast(t('project.deleted'), 'success');
+      showToast(t('projects.deletedOne', { name: nameOf(doomed) }), 'success', 10_000, { label: t('projects.undo'), onClick: () => undoDelete(doomed) });
     } catch (err) {
       console.error('Failed to delete project:', err);
+      setDeleteError(`${t('project.deleteFailed')}: ${failureReason(err)}`);
     } finally {
       setIsDeleting(false);
     }
@@ -93,7 +104,6 @@ export default function ProjectSelector({ currentProjectId, title, onProjectSele
   const note = error ? t(error)
     : isLoading && !projects.length ? t('project.loading')
       : !shown.length ? t(query ? 'project.noMatch' : 'project.empty') : null;
-  const nameOf = (project) => project.title || t('project.untitled');
 
   return (
     <>
@@ -138,6 +148,8 @@ export default function ProjectSelector({ currentProjectId, title, onProjectSele
         isOpen={!!doomed}
         variant="danger"
         busy={isDeleting}
+        busyText={t('project.deleting')}
+        error={deleteError}
         title={t('project.deleteTitle')}
         message={doomed && (
           <>
@@ -149,7 +161,7 @@ export default function ProjectSelector({ currentProjectId, title, onProjectSele
         confirmText={t('projects.delete')}
         cancelText={t('projects.cancel')}
         onConfirm={deleteProject}
-        onCancel={() => setDoomed(null)}
+        onCancel={() => { setDoomed(null); setDeleteError(null); }}
       />
     </>
   );
