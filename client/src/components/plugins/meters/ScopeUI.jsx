@@ -39,7 +39,7 @@ export default function ScopeUI(props) {
         const a = clamp(middle - high * gain * tall * 0.46, middle - tall / 2, middle + tall / 2), b = clamp(middle - low * gain * tall * 0.46, middle - tall / 2, middle + tall / 2); ctx.fillRect(x, a, 1, Math.max(1.2, b - a));
       }
     };
-    lanes.forEach((sides, lane) => { const middle = tall * (lane + 0.5); if (other) trace(other, sides, middle, D.tone(0.34)); trace(s.ring, sides, middle, other ? D.tone(0.92) : D.tone(0.82)); if (lanes.length > 1) D.text(ctx, 'LR'[lane], w - 14, tall * lane + 18, { align: 'right', alpha: 0.6, size: 12 }); });
+    lanes.forEach((sides, lane) => { const middle = tall * (lane + 0.5); if (other) trace(other, sides, middle, D.tone(0.48)); trace(s.ring, sides, middle, other ? D.tone(0.92) : D.tone(0.82)); if (lanes.length > 1) D.text(ctx, 'LR'[lane], w - 14, tall * lane + 18, { align: 'right', alpha: 0.6, size: 12 }); });
     if (s.beat !== null) D.line(ctx, phase * w, 0, phase * w, h, D.tone(0.45));
   };
 
