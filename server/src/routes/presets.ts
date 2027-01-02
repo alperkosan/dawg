@@ -1,502 +1,172 @@
 /**
- * Preset routes
- * API endpoints for community preset library
+ * Preset routes: the community's library of sounds
  */
 
-import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { currentUserId } from '../middleware/auth.js';
+import { isAdmin } from '../services/auth.js';
 import {
     createPreset,
-    findPresetById,
-    updatePreset,
     deletePreset,
-    listPresets,
-    searchPresets,
-    ratePreset,
+    deletePresets,
     downloadPreset,
+    findPresetById,
     getUserDownloads,
-    isPresetOwner,
-    getPopularPresets,
-    getFeaturedPresets,
+    listPresets,
+    Preset,
+    ratePreset,
+    updatePreset,
 } from '../services/presets.js';
-import { NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
+import { ForbiddenError, NotFoundError } from '../utils/errors.js';
+import { queryBoolean } from '../utils/http.js';
 
 const CreatePresetSchema = z.object({
-    name: z.string().min(1).max(255),
-    description: z.string().max(2000).optional(),
+    name: z.string().trim().min(1).max(255),
+    description: z.string().trim().max(2000).nullish(),
     presetType: z.enum(['instrument', 'effect']),
     engineType: z.string().min(1).max(50),
-    category: z.string().max(50).optional(),
+    category: z.string().max(50).nullish(),
     presetData: z.record(z.any()),
-    tags: z.array(z.string()).max(10).optional(),
-    genre: z.string().max(50).optional(),
+    tags: z.array(z.string().trim().min(1).max(50)).max(10).optional(),
+    genre: z.string().max(50).nullish(),
     isPublic: z.boolean().optional(),
 });
 
 const UpdatePresetSchema = CreatePresetSchema.partial().omit({ presetType: true, engineType: true });
 
-const RatePresetSchema = z.object({
-    rating: z.number().int().min(1).max(5),
+const PageSchema = z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(1000).default(20),
+    presetType: z.enum(['instrument', 'effect']).optional(),
+    engineType: z.string().max(50).optional(),
+    search: z.string().trim().max(100).optional(),
 });
 
+const ListSchema = PageSchema.extend({
+    userId: z.string().uuid('Invalid id').optional(),
+    category: z.string().max(50).optional(),
+    tags: z.string().max(600).transform((tags) => tags.split(',').filter(Boolean)).optional(),
+    genre: z.string().max(50).optional(),
+    public: queryBoolean.optional(),
+    featured: queryBoolean.optional(),
+    sortBy: z.enum(['created_at', 'downloads_count', 'rating_avg']).default('created_at'),
+    sortOrder: z.enum(['asc', 'desc']).default('desc'),
+});
+
+const Params = z.object({ id: z.string().uuid('Invalid id') });
+
+/** A preset in a list. Its sound, which may hold whole waves, is only sent where it is asked for by itself. */
+const presetJson = (p: Preset) => ({
+    id: p.id,
+    userId: p.user_id,
+    userName: p.userName,
+    name: p.name,
+    description: p.description,
+    presetType: p.preset_type,
+    engineType: p.engine_type,
+    category: p.category,
+    tags: p.tags,
+    genre: p.genre,
+    downloadsCount: p.downloads_count,
+    ratingAvg: Number(p.rating_avg), // PostgreSQL hands out decimals as text
+    ratingCount: p.rating_count,
+    isPublic: p.is_public,
+    isFeatured: p.is_featured,
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+});
+
+/** The preset, if this person may see it. */
+async function visiblePreset(id: string, userId: string | null) {
+    const preset = await findPresetById(id);
+    if (!preset) throw new NotFoundError('Preset not found');
+    if (!preset.is_public && preset.user_id !== userId) throw new ForbiddenError('Access denied');
+    return preset;
+}
+
 export async function presetRoutes(server: FastifyInstance) {
-    // List presets with filters
-    server.get('/', async (request: FastifyRequest) => {
-        try {
-            const query = request.query as {
-                userId?: string;
-                presetType?: 'instrument' | 'effect';
-                engineType?: string;
-                category?: string;
-                tags?: string;
-                genre?: string;
-                search?: string;
-                public?: string;
-                featured?: string;
-                page?: string;
-                limit?: string;
-                sortBy?: string;
-                sortOrder?: string;
-            };
-
-            const result = await listPresets({
-                userId: query.userId,
-                presetType: query.presetType,
-                engineType: query.engineType,
-                category: query.category,
-                tags: query.tags ? query.tags.split(',') : undefined,
-                genre: query.genre,
-                search: query.search,
-                isPublic: query.public === 'true' ? true : query.public === 'false' ? false : undefined,
-                isFeatured: query.featured === 'true' ? true : undefined,
-                page: query.page ? parseInt(query.page, 10) : undefined,
-                limit: query.limit ? parseInt(query.limit, 10) : undefined,
-                sortBy: query.sortBy as any,
-                sortOrder: query.sortOrder as 'asc' | 'desc',
-            });
-
-            return {
-                presets: result.presets.map(p => ({
-                    id: p.id,
-                    userId: p.user_id,
-                    userName: p.userName,
-                    name: p.name,
-                    description: p.description,
-                    presetType: p.preset_type,
-                    engineType: p.engine_type,
-                    category: p.category,
-                    tags: p.tags,
-                    genre: p.genre,
-                    downloadsCount: p.downloads_count,
-                    ratingAvg: p.rating_avg,
-                    ratingCount: p.rating_count,
-                    isFeatured: p.is_featured,
-                    createdAt: p.created_at,
-                })),
-                pagination: {
-                    page: query.page ? parseInt(query.page, 10) : 1,
-                    limit: query.limit ? parseInt(query.limit, 10) : 20,
-                    total: result.total,
-                    totalPages: Math.ceil(result.total / (query.limit ? parseInt(query.limit, 10) : 20)),
-                },
-            };
-        } catch (error: any) {
-            throw error;
-        }
+    // Visitors and members see public presets plus their own; an admin sees everything
+    server.get('/', { preHandler: [server.optionalAuth] }, async (request) => {
+        const { public: isPublic, featured, ...query } = ListSchema.parse(request.query);
+        const viewerId = currentUserId(request);
+        const { presets, total } = await listPresets({
+            ...query,
+            isPublic,
+            isFeatured: featured || undefined,
+            visibleTo: (await isAdmin(viewerId)) ? undefined : viewerId,
+        });
+        const { page, limit } = query;
+        return {
+            presets: presets.map(presetJson),
+            pagination: { page, limit, total, totalPages: Math.ceil(total / limit), hasMore: page * limit < total },
+        };
     });
 
-    // Create preset
-    server.post('/', {
-        preHandler: [server.authenticate],
-    }, async (request: FastifyRequest, reply: FastifyReply) => {
-        try {
-            if (!request.user) {
-                throw new ForbiddenError('Authentication required');
-            }
-
-            const body = CreatePresetSchema.parse(request.body);
-
-            const preset = await createPreset({
-                userId: (request.user as any).userId,
-                name: body.name,
-                description: body.description,
-                presetType: body.presetType,
-                engineType: body.engineType,
-                category: body.category,
-                presetData: body.presetData,
-                tags: body.tags,
-                genre: body.genre,
-                isPublic: body.isPublic,
-            });
-
-            reply.code(201);
-
-            return {
-                preset: {
-                    id: preset.id,
-                    userId: preset.user_id,
-                    userName: preset.userName,
-                    name: preset.name,
-                    description: preset.description,
-                    presetType: preset.preset_type,
-                    engineType: preset.engine_type,
-                    category: preset.category,
-                    presetData: preset.preset_data,
-                    tags: preset.tags,
-                    genre: preset.genre,
-                    downloadsCount: preset.downloads_count,
-                    ratingAvg: preset.rating_avg,
-                    ratingCount: preset.rating_count,
-                    isPublic: preset.is_public,
-                    createdAt: preset.created_at,
-                },
-            };
-        } catch (error: any) {
-            if (error instanceof z.ZodError) {
-                const details = error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(', ');
-                throw new BadRequestError(`Validation failed: ${details}`);
-            }
-            throw error;
-        }
+    server.post('/', { preHandler: [server.authenticate] }, async (request, reply) => {
+        const body = CreatePresetSchema.parse(request.body);
+        const preset = await createPreset({ ...body, userId: request.user.userId });
+        return reply.code(201).send({ preset: { ...presetJson(preset), presetData: preset.preset_data } });
     });
 
-    // Get preset by ID
-    server.get('/:id', { preHandler: [server.optionalAuth] }, async (request: FastifyRequest) => {
-        try {
-            const { id } = request.params as { id: string };
-
-            const preset = await findPresetById(id);
-            if (!preset) {
-                throw new NotFoundError('Preset not found');
-            }
-
-            // Only public presets or owner can view
-            if (!preset.is_public && preset.user_id !== currentUserId(request)) {
-                throw new ForbiddenError('Access denied');
-            }
-
-            return {
-                preset: {
-                    id: preset.id,
-                    userId: preset.user_id,
-                    userName: preset.userName,
-                    name: preset.name,
-                    description: preset.description,
-                    presetType: preset.preset_type,
-                    engineType: preset.engine_type,
-                    category: preset.category,
-                    presetData: preset.preset_data,
-                    tags: preset.tags,
-                    genre: preset.genre,
-                    downloadsCount: preset.downloads_count,
-                    ratingAvg: preset.rating_avg,
-                    ratingCount: preset.rating_count,
-                    isPublic: preset.is_public,
-                    isFeatured: preset.is_featured,
-                    createdAt: preset.created_at,
-                    updatedAt: preset.updated_at,
-                },
-            };
-        } catch (error: any) {
-            throw error;
-        }
+    server.get('/:id', { preHandler: [server.optionalAuth] }, async (request) => {
+        const preset = await visiblePreset(Params.parse(request.params).id, currentUserId(request));
+        return { preset: { ...presetJson(preset), presetData: preset.preset_data } };
     });
 
-    // Update preset
-    server.put('/:id', {
-        preHandler: [server.authenticate],
-    }, async (request: FastifyRequest) => {
-        try {
-            if (!request.user) {
-                throw new ForbiddenError('Authentication required');
-            }
+    const requireOwn = async (id: string, userId: string) => {
+        const preset = await findPresetById(id);
+        if (!preset) throw new NotFoundError('Preset not found');
+        if (preset.user_id !== userId) throw new ForbiddenError('This preset belongs to somebody else');
+    };
 
-            const { id } = request.params as { id: string };
-            const body = UpdatePresetSchema.parse(request.body);
-
-            const isOwner = await isPresetOwner(id, (request.user as any).userId);
-            if (!isOwner) {
-                throw new ForbiddenError('You do not have permission to edit this preset');
-            }
-
-            const preset = await updatePreset(id, {
-                name: body.name,
-                description: body.description,
-                category: body.category,
-                presetData: body.presetData,
-                tags: body.tags,
-                genre: body.genre,
-                isPublic: body.isPublic,
-            });
-
-            return {
-                preset: {
-                    id: preset.id,
-                    name: preset.name,
-                    description: preset.description,
-                    category: preset.category,
-                    tags: preset.tags,
-                    genre: preset.genre,
-                    isPublic: preset.is_public,
-                    updatedAt: preset.updated_at,
-                },
-            };
-        } catch (error: any) {
-            if (error instanceof z.ZodError) {
-                const details = error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(', ');
-                throw new BadRequestError(`Validation failed: ${details}`);
-            }
-            throw error;
-        }
+    server.put('/:id', { preHandler: [server.authenticate] }, async (request) => {
+        const { id } = Params.parse(request.params);
+        await requireOwn(id, request.user.userId);
+        return { preset: presetJson(await updatePreset(id, UpdatePresetSchema.parse(request.body))) };
     });
 
-    // Administrative Delete preset
-    server.delete('/admin/:id', {
-        preHandler: [server.requireAdmin],
-    }, async (request: FastifyRequest, _reply: FastifyReply) => {
-        try {
-            if (!request.user) {
-                throw new ForbiddenError('Authentication required');
-            }
-
-            const { id } = request.params as { id: string };
-
-            await deletePreset(id);
-
-            return {
-                message: 'Preset deleted successfully (Admin)',
-            };
-        } catch (error: any) {
-            throw error;
-        }
+    server.delete('/:id', { preHandler: [server.authenticate] }, async (request) => {
+        const { id } = Params.parse(request.params);
+        await requireOwn(id, request.user.userId);
+        await deletePreset(id);
+        return { success: true };
     });
 
-    // Download preset
-    server.post('/:id/download', {
-        preHandler: [server.authenticate],
-    }, async (request: FastifyRequest) => {
-        try {
-            if (!request.user) {
-                throw new ForbiddenError('Authentication required');
-            }
-
-            const { id } = request.params as { id: string };
-
-            const preset = await findPresetById(id);
-            if (!preset) {
-                throw new NotFoundError('Preset not found');
-            }
-
-            if (!preset.is_public && preset.user_id !== (request.user as any).userId) {
-                throw new ForbiddenError('Access denied');
-            }
-
-            await downloadPreset({
-                presetId: id,
-                userId: (request.user as any).userId,
-            });
-
-            return {
-                message: 'Preset downloaded',
-                preset: {
-                    id: preset.id,
-                    name: preset.name,
-                    presetType: preset.preset_type,
-                    engineType: preset.engine_type,
-                    userName: preset.userName,
-                    presetData: preset.preset_data,
-                },
-            };
-        } catch (error: any) {
-            throw error;
-        }
+    server.delete('/admin/:id', { preHandler: [server.requireAdmin] }, async (request) => {
+        await deletePreset(Params.parse(request.params).id);
+        return { success: true };
     });
 
-    // Rate preset
-    server.post('/:id/rate', {
-        preHandler: [server.authenticate],
-    }, async (request: FastifyRequest, _reply: FastifyReply) => {
-        try {
-            if (!request.user) {
-                throw new ForbiddenError('Authentication required');
-            }
-
-            const { id } = request.params as { id: string };
-            const body = RatePresetSchema.parse(request.body);
-
-            const preset = await findPresetById(id);
-            if (!preset) {
-                throw new NotFoundError('Preset not found');
-            }
-
-            const rating = await ratePreset({
-                presetId: id,
-                userId: (request.user as any).userId,
-                rating: body.rating,
-            });
-
-            return {
-                message: 'Preset rated successfully',
-                rating: {
-                    rating: rating.rating,
-                    createdAt: rating.created_at,
-                },
-            };
-        } catch (error: any) {
-            if (error instanceof z.ZodError) {
-                const details = error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(', ');
-                throw new BadRequestError(`Validation failed: ${details}`);
-            }
-            throw error;
-        }
+    // Many at once, in one request. Those that are not there any more are named.
+    server.post('/admin/delete', { preHandler: [server.requireAdmin] }, async (request) => {
+        const { ids } = z.object({ ids: z.array(z.string().uuid('Invalid id')).min(1).max(1000) }).parse(request.body);
+        const done = await deletePresets(ids);
+        return { done, failed: ids.filter((id) => !done.includes(id)).map((id) => ({ id, code: 'NOT_FOUND' })) };
     });
 
-    // Search presets
-    server.get('/search', async (request: FastifyRequest, _reply: FastifyReply) => {
-        try {
-            const query = request.query as {
-                q: string;
-                presetType?: 'instrument' | 'effect';
-                engineType?: string;
-                limit?: string;
-            };
-
-            if (!query.q) {
-                throw new BadRequestError('Search query is required');
-            }
-
-            const presets = await searchPresets(query.q, {
-                presetType: query.presetType,
-                engineType: query.engineType,
-                limit: query.limit ? parseInt(query.limit, 10) : undefined,
-            });
-
-            return {
-                presets: presets.map(p => ({
-                    id: p.id,
-                    name: p.name,
-                    description: p.description,
-                    presetType: p.preset_type,
-                    engineType: p.engine_type,
-                    category: p.category,
-                    tags: p.tags,
-                    ratingAvg: p.rating_avg,
-                    downloadsCount: p.downloads_count,
-                })),
-            };
-        } catch (error: any) {
-            throw error;
-        }
+    server.post('/:id/download', { preHandler: [server.authenticate] }, async (request) => {
+        const { userId } = request.user;
+        const preset = await visiblePreset(Params.parse(request.params).id, userId);
+        const downloadsCount = await downloadPreset({ presetId: preset.id, userId });
+        return { preset: { ...presetJson(preset), downloadsCount, presetData: preset.preset_data } };
     });
 
-    // Get user's downloads
-    server.get('/downloads/me', {
-        preHandler: [server.authenticate],
-    }, async (request: FastifyRequest, _reply: FastifyReply) => {
-        try {
-            if (!request.user) {
-                throw new ForbiddenError('Authentication required');
-            }
-
-            const query = request.query as {
-                page?: string;
-                limit?: string;
-                presetType?: 'instrument' | 'effect';
-                engineType?: string;
-            };
-
-            const result = await getUserDownloads((request.user as any).userId, {
-                page: query.page ? parseInt(query.page, 10) : undefined,
-                limit: query.limit ? parseInt(query.limit, 10) : undefined,
-                presetType: query.presetType,
-                engineType: query.engineType,
-            });
-
-            return {
-                presets: result.presets.map(p => ({
-                    id: p.id,
-                    userId: p.user_id,
-                    userName: p.userName,
-                    name: p.name,
-                    description: p.description,
-                    presetType: p.preset_type,
-                    engineType: p.engine_type,
-                    category: p.category,
-                    presetData: p.preset_data,
-                    tags: p.tags,
-                    genre: p.genre,
-                    downloadsCount: p.downloads_count,
-                    ratingAvg: p.rating_avg,
-                    ratingCount: p.rating_count,
-                    createdAt: p.created_at,
-                })),
-                total: result.total,
-            };
-        } catch (error: any) {
-            throw error;
-        }
+    server.post('/:id/rate', { preHandler: [server.authenticate] }, async (request) => {
+        const { rating } = z.object({ rating: z.number().int().min(1).max(5) }).parse(request.body);
+        const { userId } = request.user;
+        const preset = await visiblePreset(Params.parse(request.params).id, userId);
+        return { rating, ...(await ratePreset({ presetId: preset.id, userId, rating })) };
     });
 
-    // Get popular presets
-    server.get('/popular', async (request: FastifyRequest, _reply: FastifyReply) => {
-        try {
-            const query = request.query as {
-                presetType?: 'instrument' | 'effect';
-                engineType?: string;
-                limit?: string;
-            };
-
-            const presets = await getPopularPresets({
-                presetType: query.presetType,
-                engineType: query.engineType,
-                limit: query.limit ? parseInt(query.limit, 10) : undefined,
-            });
-
-            return {
-                presets: presets.map(p => ({
-                    id: p.id,
-                    name: p.name,
-                    description: p.description,
-                    presetType: p.preset_type,
-                    engineType: p.engine_type,
-                    category: p.category,
-                    tags: p.tags,
-                    ratingAvg: p.rating_avg,
-                    downloadsCount: p.downloads_count,
-                })),
-            };
-        } catch (error: any) {
-            throw error;
-        }
-    });
-
-    // Get featured presets
-    server.get('/featured', async (request: FastifyRequest, _reply: FastifyReply) => {
-        try {
-            const query = request.query as {
-                limit?: string;
-            };
-
-            const presets = await getFeaturedPresets(
-                query.limit ? parseInt(query.limit, 10) : undefined
-            );
-
-            return {
-                presets: presets.map(p => ({
-                    id: p.id,
-                    name: p.name,
-                    description: p.description,
-                    presetType: p.preset_type,
-                    engineType: p.engine_type,
-                    category: p.category,
-                    tags: p.tags,
-                    ratingAvg: p.rating_avg,
-                    downloadsCount: p.downloads_count,
-                })),
-            };
-        } catch (error: any) {
-            throw error;
-        }
+    server.get('/downloads/me', { preHandler: [server.authenticate] }, async (request) => {
+        const query = PageSchema.parse(request.query);
+        const { presets, total } = await getUserDownloads(request.user.userId, query);
+        const { page, limit } = query;
+        return {
+            presets: presets.map(presetJson),
+            total,
+            pagination: { page, limit, total, totalPages: Math.ceil(total / limit), hasMore: page * limit < total },
+        };
     });
 }

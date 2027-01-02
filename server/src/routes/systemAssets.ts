@@ -40,6 +40,46 @@ const listPacksSchema = z.object({
   offset: z.coerce.number().int().nonnegative().default(0),
 });
 
+const Id = z.string().uuid('Invalid id');
+const AssetParams = z.object({ assetId: Id });
+const PackParams = z.object({ packId: Id });
+/** An empty choice in a form arrives as "", which clears the column. */
+const OptionalId = Id.or(z.literal('')).nullish();
+
+// As wide as the columns
+const assetFields = {
+  name: z.string().trim().min(1).max(255),
+  description: z.string().max(5000).nullish(),
+  bpm: z.number().int().positive().max(999).nullish(),
+  keySignature: z.string().trim().max(10).nullish(),
+  tags: z.array(z.string().max(50)).max(50).optional(),
+  isPremium: z.boolean().optional(),
+  isFeatured: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+};
+const UpdateAssetSchema = z.object({
+  ...assetFields,
+  categoryId: OptionalId,
+  packId: OptionalId,
+  sortOrder: z.number().int().optional(),
+}).partial();
+
+const Slug = z.string().trim().regex(/^[a-z0-9-]+$/i, 'Only letters, numbers and dashes').max(255);
+const CreatePackSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  slug: Slug,
+  description: z.string().max(5000).nullish(),
+  coverImageUrl: z.string().max(500).nullish(),
+  isFree: z.boolean().optional(),
+  price: z.number().min(0).max(99_999_999).nullish(),
+  currency: z.string().length(3).optional(),
+  categoryId: OptionalId,
+  tags: z.array(z.string().max(50)).max(50).optional(),
+  isFeatured: z.boolean().optional(),
+});
+const UpdatePackSchema = CreatePackSchema.partial().extend({ isActive: z.boolean().optional() });
+const UpdateCategorySchema = z.object({ name: z.string().trim().min(1).max(255), slug: Slug, description: z.string().max(5000).nullish() }).partial();
+
 const systemAssetUploadRequestSchema = z.object({
   filename: z.string().min(1).max(255),
   size: z.number().int().positive().max(MAX_UPLOAD_SIZE),
@@ -53,16 +93,9 @@ const systemAssetUploadCompleteSchema = z.object({
   filename: z.string().min(1).max(255),
   mimeType: z.string().min(1),
   fileSize: z.number().int().positive().max(MAX_UPLOAD_SIZE),
-  name: z.string().min(1),
-  description: z.string().optional(),
+  ...assetFields,
   categoryId: z.string().uuid().optional(),
   packId: z.string().uuid().optional(),
-  bpm: z.number().int().positive().optional(),
-  keySignature: z.string().optional(),
-  tags: z.array(z.string()).optional(),
-  isPremium: z.boolean().optional(),
-  isFeatured: z.boolean().optional(),
-  isActive: z.boolean().optional(),
 });
 
 function buildSystemAssetStorageKey(assetId: string, filename: string, categorySlug: string, packSlug: string): string {
@@ -140,16 +173,13 @@ export async function systemAssetsRoutes(fastify: FastifyInstance) {
   );
 
   // Get asset by ID (public)
-  fastify.get<{ Params: { assetId: string } }>(
+  fastify.get(
     '/system/:assetId',
+    { preHandler: [fastify.optionalAuth] },
     async (request, reply) => {
-      const { assetId } = request.params;
-      const asset = await systemAssetsService.getAssetById(assetId);
-      
-      // ✅ FIX: Check if premium asset requires authentication
-      const { isAuthenticated } = (request as any).user || {};
-      if (asset.isPremium && !isAuthenticated) {
-        throw new BadRequestError('Premium assets require authentication');
+      const asset = await systemAssetsService.getAssetById(AssetParams.parse(request.params).assetId);
+      if (asset.isPremium && !currentUserId(request)) {
+        throw new UnauthorizedError('Premium assets require authentication');
       }
 
       return reply.send(asset);
@@ -200,14 +230,14 @@ export async function systemAssetsRoutes(fastify: FastifyInstance) {
   );
 
   // Get pack by ID (public)
-  fastify.get<{ Params: { packId: string } }>(
+  fastify.get(
     '/system/packs/:packId',
+    { preHandler: [fastify.optionalAuth] },
     async (request, reply) => {
-      const { packId } = request.params;
-      const { packs } = await systemAssetsService.listPacks({});
-      const pack = packs.find((p) => p.id === packId);
+      const pack = await systemAssetsService.getPackById(PackParams.parse(request.params).packId);
 
-      if (!pack) {
+      // Hidden packs are for admins only
+      if (!pack || (!pack.isActive && !(await isAdmin(currentUserId(request))))) {
         throw new NotFoundError('Pack not found');
       }
 
@@ -222,16 +252,16 @@ export async function systemAssetsRoutes(fastify: FastifyInstance) {
   });
 
   // Track asset usage (requires authentication)
-  fastify.post<{
-    Params: { assetId: string };
-    Body: { usageType: 'loaded' | 'used_in_project' | 'exported'; projectId?: string };
-  }>(
+  fastify.post(
     '/system/:assetId/usage',
     { preHandler: [fastify.authenticate] },
     async (request, reply) => {
       const userId = request.user.userId;
-      const { assetId } = request.params;
-      const { usageType, projectId } = request.body;
+      const { assetId } = AssetParams.parse(request.params);
+      const { usageType, projectId } = z
+        .object({ usageType: z.enum(['loaded', 'used_in_project', 'exported']), projectId: Id.optional() })
+        .parse(request.body);
+      await systemAssetsService.getAssetById(assetId); // 404 when there is none
 
       await systemAssetsService.trackUsage(assetId, userId, usageType, projectId);
 
@@ -240,8 +270,6 @@ export async function systemAssetsRoutes(fastify: FastifyInstance) {
   );
 
   // ==================== ADMIN ENDPOINTS ====================
-  // Note: For now, all authenticated users can access admin endpoints
-  // TODO: Add role-based access control (isAdmin check)
 
   // Announce a library upload (admin)
   fastify.post<{ Body: z.infer<typeof systemAssetUploadRequestSchema> }>(
@@ -396,27 +424,13 @@ export async function systemAssetsRoutes(fastify: FastifyInstance) {
   );
 
   // Update system asset (admin)
-  fastify.put<{
-    Params: { assetId: string };
-    Body: {
-      name?: string;
-      description?: string;
-      categoryId?: string;
-      packId?: string;
-      bpm?: number;
-      keySignature?: string;
-      tags?: string[];
-      isActive?: boolean;
-      isPremium?: boolean;
-      isFeatured?: boolean;
-      sortOrder?: number;
-    };
-  }>(
+  fastify.put(
     '/admin/system/assets/:assetId',
     { preHandler: [fastify.requireAdmin] },
     async (request, reply) => {
-      const { assetId } = request.params;
-      const updates = request.body;
+      const { assetId } = AssetParams.parse(request.params);
+      const updates = UpdateAssetSchema.parse(request.body);
+      await resolveCategoryAndPackSlugs(updates.categoryId || undefined, updates.packId || undefined); // both exist
 
       const asset = await systemAssetsService.updateAsset(assetId, updates);
       return reply.send(asset);
@@ -424,11 +438,11 @@ export async function systemAssetsRoutes(fastify: FastifyInstance) {
   );
 
   // Delete system asset (admin)
-  fastify.delete<{ Params: { assetId: string } }>(
+  fastify.delete(
     '/admin/system/assets/:assetId',
     { preHandler: [fastify.requireAdmin] },
     async (request, reply) => {
-      const { assetId } = request.params;
+      const { assetId } = AssetParams.parse(request.params);
 
       await systemAssetsService.deleteAsset(assetId);
       return reply.send({ success: true });
@@ -436,99 +450,42 @@ export async function systemAssetsRoutes(fastify: FastifyInstance) {
   );
 
   // Create pack (admin)
-  fastify.post<{
-    Body: {
-      name: string;
-      slug: string;
-      description?: string;
-      coverImageUrl?: string;
-      isFree?: boolean;
-      price?: number;
-      currency?: string;
-      categoryId?: string;
-      tags?: string[];
-      isFeatured?: boolean;
-    };
-  }>(
-    '/admin/system/packs',
-    { preHandler: [fastify.requireAdmin] },
-    async (request, reply) => {
-      const userId = request.user.userId;
-      const packData = request.body;
-
-      try {
-        const pack = await systemAssetsService.createPack(userId, packData);
-        return reply.send({
-          ...pack,
-          message: 'Pack created successfully', // ✅ FIX: Add success message for toast
-        });
-      } catch (error: any) {
-        // ✅ FIX: Re-throw ConflictError and BadRequestError as-is
-        if (error instanceof ConflictError || error instanceof BadRequestError) {
-          throw error;
-        }
-        // ✅ FIX: Handle duplicate slug error from service
-        if (error.message?.includes('already exists')) {
-          throw new ConflictError(error.message);
-        }
-        throw error;
-      }
-    }
-  );
+  fastify.post('/admin/system/packs', { preHandler: [fastify.requireAdmin] }, async (request) => {
+    const body = CreatePackSchema.parse(request.body);
+    await resolveCategoryAndPackSlugs(body.categoryId || undefined);
+    return systemAssetsService.createPack(request.user.userId, body);
+  });
 
   // Update pack (admin)
-  fastify.put<{
-    Params: { packId: string };
-    Body: {
-      name?: string;
-      description?: string;
-      coverImageUrl?: string;
-      isFree?: boolean;
-      price?: number;
-      currency?: string;
-      categoryId?: string;
-      tags?: string[];
-      isActive?: boolean;
-      isFeatured?: boolean;
-    };
-  }>(
-    '/admin/system/packs/:packId',
-    { preHandler: [fastify.requireAdmin] },
-    async (request, reply) => {
-      const { packId } = request.params;
-      const updates = request.body;
-
-      const pack = await systemAssetsService.updatePack(packId, updates);
-      return reply.send(pack);
-    }
-  );
+  fastify.put('/admin/system/packs/:packId', { preHandler: [fastify.requireAdmin] }, async (request) => {
+    const body = UpdatePackSchema.parse(request.body);
+    await resolveCategoryAndPackSlugs(body.categoryId || undefined);
+    return systemAssetsService.updatePack(PackParams.parse(request.params).packId, body);
+  });
 
   // Delete pack (admin)
-  fastify.delete<{ Params: { packId: string } }>(
+  fastify.delete(
     '/admin/system/packs/:packId',
     { preHandler: [fastify.requireAdmin] },
-    async (request, reply) => {
-      const { packId } = request.params;
-
-      await systemAssetsService.deletePack(packId);
-      return reply.send({ success: true });
+    async (request) => {
+      const { failed: [reason] } = await systemAssetsService.deletePacks([PackParams.parse(request.params).packId]);
+      if (reason?.code === 'NOT_FOUND') throw new NotFoundError('Pack not found');
+      if (reason) throw new ConflictError('The pack still holds sounds', reason.code);
+      return { success: true };
     }
   );
 
+  // Many packs in one request. The answer names the ones that stayed.
+  fastify.post('/admin/system/packs/delete', { preHandler: [fastify.requireAdmin] }, async (request) =>
+    systemAssetsService.deletePacks(z.object({ ids: z.array(Id).min(1).max(1000) }).parse(request.body).ids));
+
   // Update category (admin)
-  fastify.put<{
-    Params: { categoryId: string };
-    Body: {
-      name?: string;
-      slug?: string;
-      description?: string;
-    };
-  }>(
+  fastify.put(
     '/admin/system/categories/:categoryId',
     { preHandler: [fastify.requireAdmin] },
     async (request, reply) => {
-      const { categoryId } = request.params;
-      const category = await systemAssetsService.updateCategory(categoryId, request.body || {});
+      const { categoryId } = z.object({ categoryId: Id }).parse(request.params);
+      const category = await systemAssetsService.updateCategory(categoryId, UpdateCategorySchema.parse(request.body ?? {}));
       return reply.send(category);
     }
   );
