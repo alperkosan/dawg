@@ -89,7 +89,13 @@ export async function openStudio() {
     };
     // On a busy computer the page takes its time, and until then this would be said to an empty one
     for (let i = 0; await evaluate('return document.title').catch(() => null) !== 'studio'; i++) { if (i > 300) throw new Error('The page did not open'); await wait(100); }
-    await evaluate("await import('/src/dev/studioPage.js')");
+    // With an empty cache Vite prepares packages while the page already loads, and drops what it handed out before. A page that failed keeps failing, so it is opened anew
+    for (let i = 0; ; i++) {
+      try { await evaluate("await import('/src/dev/studioPage.js')"); break; } catch (error) {
+        if (i === 3 || !/dynamically imported module|context was destroyed/i.test(error.message)) throw error;
+        await send('Page.navigate', { url: `${address}/studio.html?${i}` }, sessionId); await wait(1000);
+      }
+    }
 
     /** Numbers of the page, without the limit that one message has. */
     const numbers = async (code) => {
