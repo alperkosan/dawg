@@ -14,12 +14,23 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CHROMES = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
 const HEADERS = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
 
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+/** What the dev server prepares is kept for the next time. Each of several studios at once has a place of its own. */
+function takeCache() {
+  const name = path.join(os.tmpdir(), `dawg-studio-vite-${createHash('sha1').update(ROOT).digest('hex').slice(0, 10)}`);
+  for (let i = 1; ; i++) {
+    const dir = `${name}-${i}`, lock = `${dir}.lock`;
+    try { if (!alive(Number(fs.readFileSync(lock, 'utf8')))) fs.rmSync(lock, { force: true }); } catch { /* nobody has it */ }
+    try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); return { dir, leave: () => fs.rmSync(lock, { force: true }) }; } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+}
+
 export async function openStudio() {
   const { createServer } = await import('vite'), chrome = CHROMES.find((file) => file && fs.existsSync(file));
   if (!chrome) throw new Error('Chrome was not found. Set CHROME_PATH to it.');
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'dawg-studio-')), files = new Map();
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'dawg-studio-')), files = new Map(), cache = takeCache();
   const server = await createServer({
-    root: ROOT, logLevel: 'error', cacheDir: path.join(os.tmpdir(), `dawg-studio-vite-${createHash('sha1').update(ROOT).digest('hex').slice(0, 10)}`), optimizeDeps: { entries: ['src/dev/studioPage.js'] },
+    root: ROOT, logLevel: 'error', cacheDir: cache.dir, optimizeDeps: { entries: ['src/dev/studioPage.js'] },
     server: { host: '127.0.0.1', port: 0, hmr: false, watch: null, headers: HEADERS, proxy: {}, fs: { allow: [ROOT, fs.realpathSync(path.join(ROOT, 'node_modules'))] } },
     plugins: [{ name: 'studio-page', configureServer(s) {
       s.middlewares.use((request, response, next) => {
@@ -37,7 +48,7 @@ export async function openStudio() {
     try { socket?.send(JSON.stringify({ id: 0, method: 'Browser.close' })); } catch { /* it is gone already */ }
     for (let i = 0; i < 30 && browser && browser.exitCode === null; i++) await wait(100);
     if (browser?.exitCode === null) browser.kill();
-    await server.close();
+    await server.close(); cache.leave();
     for (let i = 0; i < 10; i++) { try { fs.rmSync(work, { recursive: true, force: true }); break; } catch { await wait(200); } } // Chrome lets go of its files a little later
   };
   try {
@@ -84,7 +95,7 @@ export async function openStudio() {
     const give = (bytes) => { const url = `/given/${files.size}`; files.set(url, bytes); return url; };
     const giveMap = (sound) => sound && { ...sound, map: { ...sound.map, level: undefined, url: give(Buffer.from(sound.map.level.buffer, sound.map.level.byteOffset, sound.map.level.byteLength)) } };
     return {
-      said, blocked, close,
+      said, blocked, close, raw: evaluate,
       open: (project) => evaluate(`return studio.open(await (await fetch('${give(Buffer.from(JSON.stringify(project)))}')).json())`),
       gridFor: (bar, bars) => evaluate(`return studio.gridFor(${bar}, ${bars})`),
       async render(part, withChannels) {

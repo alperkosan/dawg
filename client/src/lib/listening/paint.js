@@ -37,9 +37,9 @@ function loudest(map, from, to, low, high) {
 /**
  * @param {{ map, grid, bar, gain }} sound `gain` in dB is added to it
  * @param {{ map, grid, bar, gain }} [against] then the picture shows what the first has more or less of than this
- * @param {number} [pixels] width and height of one drawn square
+ * @param {{ pixels?: number, firstStep?: number }} [how] `pixels`: width and height of one drawn square. `firstStep`: 1 for people, who count from there
  */
-export function paintMap(ctx, view, sound, against = null, { pixels = 2, top = null, names = true } = {}) {
+export function paintMap(ctx, view, sound, against = null, { pixels = 2, top = null, names = true, firstStep = 0 } = {}) {
   const { w, h, bar, bars, low, high } = view, { wide, tall, left, x, y } = places(view), columns = Math.ceil(wide / pixels), rows = Math.ceil(tall / pixels);
   ctx.fillStyle = rgba(SCREEN); ctx.fillRect(0, 0, w, h);
   const second = ({ grid, bar: own }, column) => secondOf(grid, own) + (column / columns) * bars * STEPS * stepSeconds(grid);
@@ -75,7 +75,7 @@ export function paintMap(ctx, view, sound, against = null, { pixels = 2, top = n
     if (b === bar + bars) break;
     for (let s = 1; s < STEPS; s++) if (s % 4 === 0 || (wide / bars / STEPS > 9)) line(x(b, s), 0, x(b, s), tall, s % 4 ? 0.07 : 0.17);
     ctx.fillStyle = rgba(BONE, 0.7); ctx.textAlign = 'left'; ctx.fillText(String(b), x(b) + 3, tall + 11);
-    if (wide / bars > 150) for (let s = 4; s < STEPS; s += 4) { ctx.fillStyle = rgba(BONE, 0.45); ctx.fillText(`${b}.${s}`, x(b, s) + 3, tall + 11); }
+    if (wide / bars > 150) for (let s = 4; s < STEPS; s += 4) { ctx.fillStyle = rgba(BONE, 0.45); ctx.fillText(`${b}.${s + firstStep}`, x(b, s) + 3, tall + 11); }
   }
   // Every key where there is room for its name, else the Cs; hertz beside them
   const room = tall / (high - low), every = names && room >= 11 ? 1 : 12;

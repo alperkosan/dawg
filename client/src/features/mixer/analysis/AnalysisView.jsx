@@ -129,7 +129,7 @@ const AnalysisView = () => {
     const dense = Math.min(2, window.devicePixelRatio || 1), ctx = el.getContext('2d');
     el.width = Math.round(w * dense); el.height = Math.round(h * dense); ctx.setTransform(dense, 0, 0, dense, 0, 0);
     const first = show === 'reference' ? maps.reference : maps.mine;
-    if (first && (show !== 'difference' || maps.reference)) paintMap(ctx, view, first, show === 'difference' ? maps.reference : null, { pixels: 2 });
+    if (first && (show !== 'difference' || maps.reference)) paintMap(ctx, view, first, show === 'difference' ? maps.reference : null, { pixels: 2, firstStep: 1 });
     else { ctx.fillStyle = '#171512'; ctx.fillRect(0, 0, w, h); }
   }, [view, maps, show]);
 
