@@ -4,6 +4,7 @@
  * Yapay zeka tabanlı enstrüman üretim servisi
  * Mock data ile çalışır (API key gelene kadar)
  */
+import { apiClient } from '@/services/api.js';
 import { decodeAudioData } from '../utils/audioUtils';
 
 export class AIInstrumentService {
@@ -39,23 +40,8 @@ export class AIInstrumentService {
     try {
       // ✅ Call backend for ElevenLabs generation
       // We use the co-producer generate endpoint which now supports ElevenLabs
-      const response = await fetch('/api/co-producer/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          prompt,
-          context: { variations, duration, provider },
-          options: { promptInfluence: options.promptInfluence }
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`API error: ${response.status}`);
-      }
-
-      const backendResult = await response.json();
+      // Through the client: the server only makes sounds for members, so the request needs their token
+      const backendResult = await apiClient.generateCoProducerVariation(prompt, {}, { promptInfluence: options.promptInfluence });
 
       if (backendResult.mock) {
         const errorMsg = backendResult.serviceError || 'Backend fell back to mock data';

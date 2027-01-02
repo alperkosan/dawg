@@ -14,46 +14,18 @@ export const authService = {
    * Register new user
    */
   async register(userData) {
-    const { setLoading, setError, setUser } = useAuthStore.getState();
-
-    try {
-      setLoading(true);
-      setError(null);
-
-      const response = await apiClient.register(userData);
-
-      setUser(response.user, response.accessToken);
-
-      return response;
-    } catch (error) {
-      setError(error.message);
-      throw error;
-    } finally {
-      setLoading(false);
-    }
+    const response = await apiClient.register(userData);
+    useAuthStore.getState().setUser(response.user, response.accessToken);
+    return response;
   },
 
   /**
    * Login user
    */
   async login(email, password) {
-    const { setLoading, setError, setUser } = useAuthStore.getState();
-
-    try {
-      setLoading(true);
-      setError(null);
-
-      const response = await apiClient.login(email, password);
-
-      setUser(response.user, response.accessToken);
-
-      return response;
-    } catch (error) {
-      setError(error.message);
-      throw error;
-    } finally {
-      setLoading(false);
-    }
+    const response = await apiClient.login(email, password);
+    useAuthStore.getState().setUser(response.user, response.accessToken);
+    return response;
   },
 
   /**
@@ -75,70 +47,32 @@ export const authService = {
   },
 
   /**
-   * Check if user is authenticated (deduplicated against React StrictMode double-mounts
-   * and resilient to transient 429 rate-limit / network errors so valid sessions are never wiped).
+   * Is the member of the last visit still signed in? An access token that has run out is renewed by the
+   * request itself. Only a clear no of the server signs out: a server that is busy or away says nothing.
    */
   async checkAuth() {
-    if (pendingCheckAuthPromise) {
-      return pendingCheckAuthPromise;
-    }
-
-    pendingCheckAuthPromise = (async () => {
-      const state = useAuthStore.getState();
-      const { accessToken, user, setUser, setGuest } = state;
-
+    pendingCheckAuthPromise ||= (async () => {
+      const { accessToken, setGuest } = useAuthStore.getState();
       if (!accessToken) {
         setGuest();
         return false;
       }
-
       try {
-        const response = await apiClient.getCurrentUser();
-        setUser(response.user, accessToken);
+        const { user } = await apiClient.getCurrentUser();
+        const { accessToken: token, setUser } = useAuthStore.getState(); // may be a new one by now
+        setUser(user, token);
         return true;
       } catch (error) {
-        const status = error?.status;
-        const msg = String(error?.message || '');
-        const isTransient =
-          status === 429 ||
-          (status >= 500 && status < 600) ||
-          /rate limit|too many requests|failed to fetch|err_connection_refused/i.test(msg);
-
-        // Do NOT hammer /auth/refresh or wipe the user's session on transient 429 / 5xx / offline errors!
-        if (isTransient) {
-          console.warn('⚠️ Auth check skipped due to transient error (preserving existing session):', msg);
-          return Boolean(user && accessToken);
+        if (error.status === 401) {
+          setGuest();
+          return false;
         }
-
-        // Genuine 401/403 -> attempt single token refresh
-        try {
-          const refreshResponse = await apiClient.refreshToken();
-          if (refreshResponse.accessToken) {
-            setUser(refreshResponse.user || user, refreshResponse.accessToken);
-            return true;
-          }
-        } catch (refreshError) {
-          const refreshStatus = refreshError?.status;
-          const refreshMsg = String(refreshError?.message || '');
-          if (refreshStatus === 429 || /rate limit|too many requests/i.test(refreshMsg)) {
-            console.warn('⚠️ Token refresh rate-limited; preserving existing session.');
-            return Boolean(user && accessToken);
-          }
-          if (!refreshMsg.includes('Unauthorized') &&
-            !refreshMsg.includes('Bad Request') &&
-            !refreshMsg.includes('Body cannot be empty')) {
-            console.warn('Token refresh failed:', refreshError);
-          }
-        }
-
-        // Only clear session when token is genuinely invalid/revoked
-        setGuest();
-        return false;
+        console.warn('Sign-in could not be checked, going on with the last one:', error.message);
+        return Boolean(useAuthStore.getState().user);
       }
     })().finally(() => {
       pendingCheckAuthPromise = null;
     });
-
     return pendingCheckAuthPromise;
   },
 

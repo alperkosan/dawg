@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProjectCard from '@/features/media_panel/components/Feed/ProjectCard';
 import { menuPlace } from '@/features/media_panel/components/Feed/menuPlace';
 import { apiClient } from '@/services/api.js';
+import { useAuthStore } from '@/store/useAuthStore';
 
 const project = { id: 'p1', title: 'Gece', stats: {}, author: { id: 'u1', username: 'neon' } };
 const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
@@ -13,7 +14,7 @@ const card = () => render(<MemoryRouter initialEntries={['/media']}><ProjectCard
 const click = (element) => act(async () => { fireEvent.click(element); });
 
 beforeEach(() => { sessionStorage.clear(); vi.spyOn(apiClient, 'showToast').mockImplementation(() => {}); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); useAuthStore.setState({ user: null }); });
 
 describe('from a song into the studio', () => {
   it('opens that song at once, without the screen in front of the studio', async () => {
@@ -25,6 +26,7 @@ describe('from a song into the studio', () => {
 
   it('a remix opens the copy, not the original', async () => {
     vi.spyOn(apiClient, 'createRemix').mockResolvedValue({ remixProject: { id: 'r1', title: 'Gece (Remix)' }, isNew: true });
+    useAuthStore.setState({ user: { id: 'me' } });
     const { container } = card();
     await click(container.querySelector('.quick-actions__trigger'));
     await click(document.querySelectorAll('.quick-actions__item')[1]);

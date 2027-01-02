@@ -5,8 +5,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Heart, MessageCircle, Share2, GitBranch, Headphones, ExternalLink } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { askMember, useAuthStore } from '@/store/useAuthStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { useOpenStudio } from '@/hooks/useOpenStudio';
+import { copyLink } from './copyLink';
 import CommentModal from './CommentModal';
 import QuickActions from './QuickActions';
 import { SessionInvite } from '@/features/sessions/SessionsUI';
@@ -18,8 +20,8 @@ import './ProjectCard.css';
 export default function ProjectCard({ project }) {
   const { locale, t } = useLocale();
   const openStudio = useOpenStudio();
-  const [isLiked, setIsLiked] = useState(project.isLiked || false);
-  const [likeCount, setLikeCount] = useState(project.stats?.likes || 0);
+  const [like, setLike] = useState({ liked: Boolean(project.isLiked), count: project.stats?.likes || 0 });
+  const liking = useRef(false);
   const [commentCount, setCommentCount] = useState(project.stats?.comments || 0);
   const [listens, setListens] = useState(project.stats?.views || 0);
   const listenCountedRef = useRef(false);
@@ -27,19 +29,24 @@ export default function ProjectCard({ project }) {
   const previewUrlRaw = project.previewAudioUrl || project.preview_audio_url;
 
   useEffect(() => {
-    setIsLiked(Boolean(project.isLiked));
-    setLikeCount(project.stats?.likes || 0);
+    setLike({ liked: Boolean(project.isLiked), count: project.stats?.likes || 0 });
   }, [project.id, project.isLiked, project.stats?.likes]);
+  useEffect(() => setCommentCount(project.stats?.comments || 0), [project.id, project.stats?.comments]);
 
   const handleLike = async (e) => {
     e.stopPropagation();
+    if (liking.current || !askMember()) return;
+    liking.current = true;
+    const liked = !like.liked;
+    setLike({ liked, count: Math.max(0, like.count + (liked ? 1 : -1)) });
     try {
-      const response = await apiClient.toggleLike(project.id);
-      setIsLiked(response.liked);
-      setLikeCount(response.likeCount);
-    } catch (error) {
-      console.error('Failed to toggle like:', error);
-      apiClient.showToast('Failed to like project', 'error');
+      const answer = await apiClient.setLiked(project.id, liked);
+      setLike({ liked: answer.liked, count: answer.likeCount });
+    } catch {
+      setLike(like);
+      apiClient.showToast(t(liked ? 'media.likeFailed' : 'media.unlikeFailed'), 'error');
+    } finally {
+      liking.current = false;
     }
   };
 
@@ -59,13 +66,9 @@ export default function ProjectCard({ project }) {
 
   const handleShare = async (e) => {
     e.stopPropagation();
-    try {
-      await apiClient.shareProject(project.id);
-      apiClient.showToast(locale === 'tr' ? 'Proje paylaşıldı' : 'Project shared!', 'success');
-    } catch (error) {
-      console.error('Failed to share project:', error);
-      apiClient.showToast(locale === 'tr' ? 'Paylaşılamadı' : 'Failed to share project', 'error');
-    }
+    if (!(await copyLink(project.id, t))) return;
+    // Only for the member's own list of what they shared; the link works without it
+    if (useAuthStore.getState().user) apiClient.shareProject(project.id, 'copy_link').catch(() => {});
   };
 
   const handleOpenStudio = (e) => {
@@ -155,12 +158,13 @@ export default function ProjectCard({ project }) {
           <div className="project-card__actions">
             <button
               type="button"
-              className={`project-card__action-btn ${isLiked ? 'active' : ''}`}
+              className={`project-card__action-btn ${like.liked ? 'active' : ''}`}
               onClick={handleLike}
               title={t('media.like')}
+              aria-pressed={like.liked}
             >
-              <Heart size={15} fill={isLiked ? 'currentColor' : 'none'} />
-              <span>{likeCount}</span>
+              <Heart size={15} fill={like.liked ? 'currentColor' : 'none'} />
+              <span>{like.count}</span>
             </button>
 
             <button
@@ -214,6 +218,7 @@ export default function ProjectCard({ project }) {
 
       <CommentModal
         projectId={project.id}
+        ownerId={project.author?.id}
         isOpen={isCommentModalOpen}
         onClose={() => setIsCommentModalOpen(false)}
         initialCommentCount={commentCount}

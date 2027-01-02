@@ -4,7 +4,7 @@
  * Architectural pro-audio aesthetic matching StartUpScreen (zero AI slop).
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLocale } from '../../store/useLocaleStore';
@@ -34,7 +34,9 @@ export default function WelcomeScreen({ onChoose }) {
     navigate(path);
   };
 
+  const [leaving, setLeaving] = useState(false);
   const handleLogout = async () => {
+    setLeaving(true);
     await authService.logout();
     sessionStorage.removeItem('user-has-chosen');
     navigate('/auth');
@@ -74,9 +76,10 @@ export default function WelcomeScreen({ onChoose }) {
             type="button"
             className="welcome-logout"
             onClick={handleLogout}
+            disabled={leaving}
           >
             <LogOut size={14} />
-            <span>{t('welcome.logout')}</span>
+            <span>{t(leaving ? 'auth.signingOut' : 'welcome.logout')}</span>
           </button>
         </div>
       </header>

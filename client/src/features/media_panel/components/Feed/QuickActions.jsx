@@ -12,21 +12,24 @@ import {
   Download,
   Link2,
   Flag,
+  Loader2,
   X,
 } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { askMember } from '@/store/useAuthStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { useOpenStudio } from '@/hooks/useOpenStudio';
 import PlaylistSelector from '../Playlist/PlaylistSelector';
+import { copyLink } from './copyLink';
 import { menuPlace } from './menuPlace';
 import './QuickActions.css';
 
-export default function QuickActions({ project, onFork }) {
-  const { locale, t } = useLocale();
+export default function QuickActions({ project }) {
+  const { t } = useLocale();
   const openStudio = useOpenStudio();
   const [isOpen, setIsOpen] = useState(false);
   const [isPlaylistSelectorOpen, setIsPlaylistSelectorOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [working, setWorking] = useState(null); // 'fork' | 'download' | 'report'
   const [menuPosition, setMenuPosition] = useState({ top: 0, right: 0 });
   const menuRef = useRef(null);
   const buttonRef = useRef(null);
@@ -96,86 +99,67 @@ export default function QuickActions({ project, onFork }) {
     openStudio(project.id);
   };
 
-  const handleFork = async (e) => {
-    e.stopPropagation();
-    setIsLoading(true);
-
+  /** One at a time. The menu stays open to show it, and closes when it is done. */
+  const work = async (name, job, failed) => {
+    setWorking(name);
     try {
-      const { remixProject, isNew } = await apiClient.createRemix(project.id);
-      apiClient.showToast(t(isNew ? 'media.remixCreated' : 'media.remixExists'), 'success');
-      onFork?.(remixProject);
-      openStudio(remixProject.id);
+      await job();
     } catch (error) {
-      console.error('Failed to fork project:', error);
-      apiClient.showToast(locale === 'tr' ? 'Kopyalanamadı' : 'Failed to fork project', 'error');
+      console.error(`${name} failed:`, error);
+      apiClient.showToast(t(failed), 'error');
     } finally {
-      setIsLoading(false);
+      setWorking(null);
       setIsOpen(false);
     }
+  };
+  const icon = (name, still) => (working === name ? <Loader2 size={14} className="animate-spin" /> : still);
+
+  const handleFork = (e) => {
+    e.stopPropagation();
+    if (!askMember()) return;
+    work('fork', async () => {
+      const { remixProject, isNew } = await apiClient.createRemix(project.id);
+      apiClient.showToast(t(isNew ? 'media.remixCreated' : 'media.remixExists'), 'success');
+      openStudio(remixProject.id);
+    }, 'media.forkFailed');
   };
 
   const handleAddToPlaylist = (e) => {
     e.stopPropagation();
     setIsOpen(false);
-    setIsPlaylistSelectorOpen(true);
+    if (askMember()) setIsPlaylistSelectorOpen(true);
   };
 
-  const handleDownload = async (e) => {
+  const audioUrl = project.previewAudioUrl || project.preview_audio_url;
+  const handleDownload = (e) => {
     e.stopPropagation();
-
-    if (!project.previewAudioUrl && !project.preview_audio_url) {
-      apiClient.showToast(t('media.noPreview'), 'error');
-      return;
-    }
-
-    try {
-      const url = project.previewAudioUrl || project.preview_audio_url;
-      const response = await fetch(url);
+    work('download', async () => {
+      const response = await fetch(audioUrl);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const blob = await response.blob();
-
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      const extension = /\.(wav|mp3|ogg|flac|m4a)(\?|$)/i.exec(url)?.[1] || 'wav';
+      link.href = URL.createObjectURL(await response.blob());
+      const extension = /\.(wav|mp3|ogg|flac|m4a)(\?|$)/i.exec(audioUrl)?.[1] || 'wav';
       link.download = `${project.title || 'project'}.${extension}`;
       document.body.appendChild(link);
       link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(link.href);
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }, 'media.downloadFailed');
+  };
 
-      apiClient.showToast(locale === 'tr' ? 'İndirme başladı' : 'Download started', 'success');
-    } catch (error) {
-      console.error('Failed to download:', error);
-      apiClient.showToast(locale === 'tr' ? 'İndirilemedi' : 'Failed to download', 'error');
-    }
-
+  const handleCopyLink = (e) => {
+    e.stopPropagation();
+    copyLink(project.id, t);
     setIsOpen(false);
   };
 
-  const handleCopyLink = async (e) => {
+  const handleReport = (e) => {
     e.stopPropagation();
-
-    try {
-      const url = `${window.location.origin}/daw?project=${project.id}`;
-      await navigator.clipboard.writeText(url);
-      apiClient.showToast(locale === 'tr' ? 'Bağlantı kopyalandı' : 'Link copied!', 'success');
-    } catch (error) {
-      console.error('Failed to copy link:', error);
-      apiClient.showToast(locale === 'tr' ? 'Bağlantı kopyalanamadı' : 'Failed to copy link', 'error');
-    }
-
-    setIsOpen(false);
-  };
-
-  const handleReport = async (e) => {
-    e.stopPropagation();
-    try {
+    if (!askMember()) return;
+    work('report', async () => {
       await apiClient.reportProject(project.id);
-      apiClient.showToast(locale === 'tr' ? 'Bildirimin alındı' : 'Report received', 'info');
-    } catch (error) {
-      console.error('Failed to report project:', error); // the API client shows the message
-    }
-    setIsOpen(false);
+      apiClient.showToast(t('media.reported'), 'success');
+    }, 'media.reportFailed');
   };
 
   return (
@@ -228,10 +212,10 @@ export default function QuickActions({ project, onFork }) {
               type="button"
               className="quick-actions__item"
               onClick={handleFork}
-              disabled={isLoading}
+              disabled={Boolean(working)}
             >
-              <GitBranch size={14} />
-              <span>{isLoading ? t('media.forking') : t('media.forkProject')}</span>
+              {icon('fork', <GitBranch size={14} />)}
+              <span>{t(working === 'fork' ? 'media.forking' : 'media.forkProject')}</span>
             </button>
 
             <button type="button" className="quick-actions__item" onClick={handleAddToPlaylist}>
@@ -241,9 +225,10 @@ export default function QuickActions({ project, onFork }) {
 
             <div className="quick-actions__divider" />
 
-            <button type="button" className="quick-actions__item" onClick={handleDownload}>
-              <Download size={14} />
-              <span>{t('media.downloadAudio')}</span>
+            <button type="button" className="quick-actions__item" onClick={handleDownload} disabled={Boolean(working) || !audioUrl}
+              title={audioUrl ? undefined : t('media.noPreview')}>
+              {icon('download', <Download size={14} />)}
+              <span>{t(working === 'download' ? 'media.downloading' : 'media.downloadAudio')}</span>
             </button>
 
             <button type="button" className="quick-actions__item" onClick={handleCopyLink}>
@@ -257,9 +242,10 @@ export default function QuickActions({ project, onFork }) {
               type="button"
               className="quick-actions__item quick-actions__item--danger"
               onClick={handleReport}
+              disabled={Boolean(working)}
             >
-              <Flag size={14} />
-              <span>{t('media.report')}</span>
+              {icon('report', <Flag size={14} />)}
+              <span>{t(working === 'report' ? 'media.reporting' : 'media.report')}</span>
             </button>
           </div>
         </div>,
