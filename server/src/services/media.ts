@@ -4,7 +4,7 @@
  */
 
 import { getDatabase } from './database.js';
-import { canAccessProject, findProjectById, projectCreditsSql } from './projects.js';
+import { canAccessProject, projectCreditsSql } from './projects.js';
 import { NotFoundError } from '../utils/errors.js';
 import type { Project } from '../types/index.js';
 
@@ -14,7 +14,7 @@ export type TrendingPeriod = '24h' | '7d' | '30d' | 'all';
 
 const PERIOD_HOURS: Record<TrendingPeriod, number> = { '24h': 24, '7d': 168, '30d': 720, all: 24 * 365 * 100 };
 
-/** $1 is always the viewer (null for a visitor). */
+/** $1 is always the viewer (null for a visitor), $2 what is searched for. */
 const ACTIVITY_SOURCE: Record<ActivityKind, string> = {
   collabs: `SELECT c.project_id, MAX(c.credited_at) AS at
     FROM project_credits c JOIN projects song ON song.id = c.project_id
@@ -31,8 +31,18 @@ const ACTIVITY_SOURCE: Record<ActivityKind, string> = {
     JOIN playlists pl ON pl.id = pp.playlist_id WHERE pl.user_id = $1 GROUP BY pp.project_id`,
 };
 
+/** Everything a card shows in words; "collab" finds what was made together. */
+const SEARCH = `(
+  p.title ILIKE $2 OR p.description ILIKE $2 OR p.key_signature ILIKE $2 OR (p.bpm::float || ' bpm') ILIKE $2
+  OR '@' || u.username ILIKE $2 OR u.display_name ILIKE $2
+  OR EXISTS (
+    SELECT 1 FROM project_credits c JOIN users musician ON musician.id = c.user_id AND musician.is_active
+    WHERE c.project_id = p.id AND c.user_id <> p.user_id
+      AND ('@' || musician.username ILIKE $2 OR musician.display_name ILIKE $2 OR LOWER($2) = '%collab%')))`;
+
 interface CardQuery {
   viewerId: string | null;
+  search?: string;
   where: string;
   orderBy: string;
   join?: string;
@@ -43,10 +53,12 @@ interface CardQuery {
 
 async function queryCards(options: CardQuery): Promise<{ projects: ReturnType<typeof toCard>[]; total: number }> {
   const db = getDatabase();
-  const from = `FROM projects p JOIN users u ON u.id = p.user_id ${options.join || ''} WHERE p.deleted_at IS NULL AND ${options.where}`;
+  const search = `%${(options.search ?? '').replace(/[\\%_]/g, '\\$&')}%`;
+  const from = `FROM projects p JOIN users u ON u.id = p.user_id ${options.join || ''}
+    WHERE p.deleted_at IS NULL AND ${options.where} ${options.search ? `AND ${SEARCH}` : ''}`;
 
   const recent = (table: string, column: string) =>
-    `(SELECT COUNT(*) FROM ${table} x WHERE x.${column} = p.id AND x.created_at > NOW() - make_interval(hours => $2::int))`;
+    `(SELECT COUNT(*) FROM ${table} x WHERE x.${column} = p.id AND x.created_at > NOW() - make_interval(hours => $3::int))`;
 
   const [cards, count] = await Promise.all([
     db.query(
@@ -60,17 +72,17 @@ async function queryCards(options: CardQuery): Promise<{ projects: ReturnType<ty
                 (SELECT COUNT(*) FROM project_comments x WHERE x.project_id = p.id AND x.is_deleted = false)::int AS comment_count,
                 (SELECT COUNT(*) FROM project_remixes x WHERE x.original_project_id = p.id)::int AS remix_count,
                 (SELECT COUNT(*) FROM project_views x WHERE x.project_id = p.id)::int AS view_count,
-                EXISTS (SELECT 1 FROM project_likes x WHERE x.project_id = p.id AND x.user_id = $1::uuid) AS is_liked,
+                EXISTS (SELECT 1 FROM project_likes x WHERE x.project_id = p.id AND x.user_id = $1::uuid) AS is_liked, $2::text AS search,
                 EXISTS (SELECT 1 FROM user_follows x WHERE x.following_id = u.id AND x.follower_id = $1::uuid) AS is_following,
                 (${recent('project_likes', 'project_id')} * 2 + ${recent('project_comments', 'project_id')} * 3 +
                  ${recent('project_remixes', 'original_project_id')} * 4 + ${recent('project_views', 'project_id')} * 0.5)::float AS trending_score
          ${from}
        ) p
        ORDER BY ${options.orderBy}, id
-       LIMIT $3 OFFSET $4`,
-      [options.viewerId, options.periodHours ?? 24, options.limit, options.offset]
+       LIMIT $4 OFFSET $5`,
+      [options.viewerId, search, options.periodHours ?? 24, options.limit, options.offset]
     ),
-    db.query(`SELECT COUNT(*)::int AS total, $1::uuid AS viewer ${from}`, [options.viewerId]),
+    db.query(`SELECT COUNT(*)::int AS total, $1::uuid AS viewer, $2::text AS search ${from}`, [options.viewerId, search]),
   ]);
 
   return { projects: cards.rows.map(toCard), total: count.rows[0]?.total ?? 0 };
@@ -124,6 +136,7 @@ export function getFeed(options: {
   viewerId: string | null;
   sort: FeedSort;
   followingOnly: boolean;
+  search?: string;
   limit: number;
   offset: number;
 }) {
@@ -160,13 +173,15 @@ export function getActivity(userId: string, kind: ActivityKind, limit: number, o
 }
 
 /**
- * The project, if this person may see it. A private project answers exactly like
- * a missing one, so its existence does not leak.
+ * What is needed of the project to react to it, if this person may see it. A private project answers
+ * exactly like a missing one, so its existence does not leak. The contents, often megabytes, stay where they are.
  */
-export async function getVisibleProject(projectId: string, userId: string | null): Promise<Project> {
-  const project = await findProjectById(projectId);
-  if (!project || !(await canAccessProject(userId, projectId))) {
-    throw new NotFoundError('Project not found');
-  }
-  return project;
+export async function getVisibleProject(projectId: string, userId: string | null) {
+  const { rows } = (await canAccessProject(userId, projectId))
+    ? await getDatabase().query<Pick<Project, 'id' | 'user_id' | 'title' | 'play_count' | 'collaborators'>>(
+      `SELECT p.id, p.user_id, p.title, p.play_count, ${projectCreditsSql} FROM projects p WHERE p.id = $1 AND p.deleted_at IS NULL`,
+      [projectId])
+    : { rows: [] };
+  if (!rows[0]) throw new NotFoundError('Project not found');
+  return rows[0];
 }

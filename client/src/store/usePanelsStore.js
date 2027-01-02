@@ -69,9 +69,7 @@ export const usePanelsStore = create((set, get) => ({
   setAudioExportPanelOpen: (isOpen) => set({ isAudioExportPanelOpen: isOpen }),
   setInstrumentPickerOpen: (isOpen, replacingChannelId = null) => set({ isInstrumentPickerOpen: isOpen, replacingChannelId }),
   setPresetLibraryOpen: (isOpen) => {
-    console.log('🔧 usePanelsStore - setPresetLibraryOpen called with:', isOpen);
     set({ isPresetLibraryOpen: isOpen });
-    console.log('🔧 usePanelsStore - state after set:', get().isPresetLibraryOpen);
   },
   setCoProducerOpen: (isOpen) => set({ isCoProducerOpen: isOpen }),
   toggleCoProducer: () => set(state => ({ isCoProducerOpen: !state.isCoProducerOpen })),

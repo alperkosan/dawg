@@ -12,7 +12,7 @@ export const SCREEN = '#171512'; // --screen in kit.css; as light as the ground 
 export const SCREEN_SIDE = '#24201C'; // a second picture beside the main one
 
 /** The order of a chain that is built from nothing, and of the picker. */
-export const JOBS = ['level', 'tone', 'texture', 'space', 'motion'];
+export const JOBS = ['level', 'tone', 'texture', 'space', 'motion', 'meter'];
 
 export const PLATES = {
   Compressor: { name: 'Pressure', job: 'level', find: 'sıkıştırma dinamik', paint: '#6E97BF' },
@@ -40,6 +40,11 @@ export const PLATES = {
   HalfTime: { name: 'Halftime', job: 'motion', find: 'yarım hız slow yavaş', paint: '#2E584C', dark: true },
   Scratcher: { name: 'Scratcher', job: 'motion', find: 'scratch DJ pikap plak vinyl turntable crossfader fren transformer', paint: '#B44835', dark: true },
   RhythmFX: { name: 'Pulse', job: 'motion', find: 'kesik tekrar glitch', paint: '#C9CF62' },
+  Spectrum: { name: 'Spectrum', added: '2027-01-02', job: 'meter', find: 'analizör analyzer analyser frekans frequency fft span eq nota note çınlama ringing', paint: '#C8D0CC' },
+  Spectrogram: { name: 'Spectrogram', added: '2027-01-02', job: 'meter', find: 'sonogram waterfall şelale frekans zaman nota note analizör analyzer', paint: '#B9C4C6' },
+  Loudness: { name: 'Loudness', added: '2027-01-02', job: 'meter', find: 'lufs lkfs rms true peak dbtp lra plr psr ebu r128 gürlük ses yüksekliği master meter ölçer', paint: '#CFCDBF' },
+  StereoField: { name: 'Stereo field', added: '2027-01-02', job: 'meter', find: 'vectorscope goniometer korelasyon correlation faz phase mono genişlik width ölçer', paint: '#C6C3CF' },
+  Scope: { name: 'Scope', added: '2027-01-02', job: 'meter', find: 'osiloskop oscilloscope dalga wave faz phase', paint: '#BFCBBE' },
   PitchShifter: { name: 'Formant', job: 'motion', find: 'perde formant oktav octave', paint: '#AD9CCB' },
 };
 

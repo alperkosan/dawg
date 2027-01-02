@@ -17,7 +17,8 @@
     "seed:media": "tsx scripts/seed-media-community.ts",
     "test:media": "vitest run src/__tests__/media-e2e.test.ts",
     "test:access": "vitest run src/__tests__/access-e2e.test.ts",
-    "test": "vitest",
+    "test": "vitest run",
+    "dev:local": "tsx test/dev.ts",
     "lint": "eslint src --ext .ts",
     "typecheck": "tsc --noEmit"
   },
@@ -49,6 +50,8 @@
     "zod-to-json-schema": "^3.22.4"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.4.6",
+    "@electric-sql/pglite-socket": "^0.1.6",
     "@types/bcrypt": "^5.0.2",
     "@types/node": "^20.10.5",
     "@types/pg": "^8.10.9",

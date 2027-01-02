@@ -1,0 +1,42 @@
+.storage-meter {
+  --storage-meter-color: var(--zenith-accent-cool);
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--zenith-text-secondary);
+}
+
+.storage-meter--nearly { --storage-meter-color: var(--zenith-warning); }
+.storage-meter--full { --storage-meter-color: var(--zenith-error); }
+
+.storage-meter__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.storage-meter__numbers {
+  white-space: nowrap;
+  color: var(--zenith-text-primary);
+}
+
+.storage-meter__bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--zenith-border-medium);
+}
+
+.storage-meter__bar span {
+  display: block;
+  height: 100%;
+  background: var(--storage-meter-color);
+  transition: width 200ms ease;
+}
+
+.storage-meter p {
+  margin: 5px 0 0;
+  line-height: 1.4;
+  color: var(--storage-meter-color);
+}

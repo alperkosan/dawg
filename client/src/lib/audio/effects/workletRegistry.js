@@ -48,6 +48,7 @@ const EFFECT_WORKLET_PATHS = {
   'ghost-lfo-processor': '/worklets/effects/ghost-lfo-processor.js',
   'halftime-processor': '/worklets/effects/halftime-processor.js',
   'imager-processor': '/worklets/effects/imager-processor.js',
+  'meter-processor': '/worklets/effects/meter-processor.js',
   'limiter-processor': '/worklets/effects/limiter-processor.js',
   'make-room-processor': '/worklets/effects/make-room-processor.js',
   'maximizer-processor': '/worklets/effects/maximizer-processor.js',

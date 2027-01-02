@@ -176,7 +176,9 @@ export function startApiRequest(method, endpoint, callerHint = null) {
   // HTTP-only sessions exchange at most one cursor frame every 480 ms.
   // During a ruler drag the transport publishes at most every 135 ms.
   const threshold = key.endsWith('/studio/sessions/:id/view') ? 26
-    : key.endsWith('/studio/sessions/:id/playback') ? 80 : BURST_THRESHOLD;
+    : key.endsWith('/studio/sessions/:id/playback') ? 80
+    // Three requests for every sound of a pack are no loop
+    : / \/assets\/upload\//.test(key) ? Infinity : BURST_THRESHOLD;
   if (recent.length >= threshold) {
     isLoopSuspect = true;
     const lastAlert = loopAlerts[0];

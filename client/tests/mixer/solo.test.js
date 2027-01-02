@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { heardWithSolo } from '@/lib/audio/mixerRoutes';
+import { heardWithSolo, keySources, wouldLoop } from '@/lib/audio/mixerRoutes';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { MixerService } from '@/lib/services/MixerService';
 import { silentChannels, useMixerStore } from '@/store/useMixerStore';
@@ -82,4 +82,17 @@ describe('a way back to where the sound comes from', () => {
     store().addSend('mix', 'hall', 0.5);
     expect([of('pad').output, of('mix').sends.length]).toEqual(['drums', 1]);
   });
+});
+
+describe('a sidechain is a way for sound too', () => {
+  const keyed = (id, to, output = 'master') => ({ id, name: id, type: 'track', output, sends: [], insertEffects: to ? [{ id: `${id}-fx`, type: 'Compressor', settings: { scSourceId: to } }] : [] });
+  it('does not let two channels listen to each other, over a group either', () => {
+    const tracks = [keyed('kick'), keyed('bass', 'kick'), keyed('pad')];
+    expect(wouldLoop(tracks, 'bass', 'kick')).toBe(true);
+    expect(keySources(tracks, 'kick').map((t) => t.id)).toEqual(['pad']);
+    expect(keySources(tracks, 'pad').map((t) => t.id)).toEqual(['kick', 'bass']);
+    const grouped = [keyed('kick', null, 'drums'), { ...keyed('drums'), type: 'bus' }, keyed('bass', 'drums')];
+    expect(keySources(grouped, 'kick').map((t) => t.id)).toEqual([]);
+  });
+  it('still offers what is chosen already', () => expect(keySources([keyed('a', 'b'), keyed('b', 'a')], 'a', 'b').map((t) => t.id)).toEqual(['b']));
 });

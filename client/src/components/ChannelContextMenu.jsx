@@ -46,8 +46,10 @@ const parentWidth = (submenu) => submenu.parentElement.getBoundingClientRect().w
 const SubMenu = ({ options, onClose }) => {
     const ref = useRef(null);
     const inside = useInsideWindow(ref, parentWidth);
+    // A long list scrolls, unless it opens further menus: those would be cut off
+    const scrolls = options.every((option) => !option.children) && { maxHeight: `calc(100vh - ${2 * EDGE}px)`, overflowY: 'auto' };
     return (
-        <ul ref={ref} className="absolute left-full -top-1 min-w-[12rem] w-max p-1 z-10" style={{ ...menuPanelStyle, ...inside }}>
+        <ul ref={ref} className="absolute left-full -top-1 min-w-[12rem] w-max p-1 z-10" style={{ ...menuPanelStyle, ...scrolls, ...inside }}>
             {options.map((option, index) => (
                 <MenuItem key={generateUniqueKey(option, index)} option={option} onClose={onClose} />
             ))}

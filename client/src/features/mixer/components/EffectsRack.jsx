@@ -361,11 +361,6 @@ export const EffectsRack = ({ track, onRemoveTrack }) => {
           <div
             className="effects-rack__add-cats"
             role="tablist"
-            onWheel={(e) => {
-              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                e.currentTarget.scrollLeft += e.deltaY;
-              }
-            }}
           >
             {['ALL', ...JOBS].map((job) => (
               <button

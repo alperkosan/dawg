@@ -9,6 +9,7 @@ import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { FileAudio, Zap, Snowflake, Save } from 'lucide-react';
 import { audioExportManager, EXPORT_FORMATS, QUALITY_PRESETS, EXPORT_TYPES, FL_PRESETS } from '@/lib/audio/AudioExportManager.js';
 import { useArrangementStore } from '@/store/useArrangementStore';
+import { translate } from '@/store/useLocaleStore';
 import { TimeRangeSelector } from './TimeRangeSelector';
 import './AudioExportPanel.css';
 
@@ -325,7 +326,7 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
   const handleSavePreset = useCallback(async () => {
     if (!presetName.trim()) {
       const { apiClient } = await import('@/services/api.js');
-      apiClient.showToast('Please enter a preset name', 'warning', 3000);
+      apiClient.showToast(translate('export.presetName'), 'warning', 3000);
       return;
     }
     const newPresets = {
@@ -337,13 +338,13 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
     setShowSavePresetDialog(false);
     setPresetName('');
     const { apiClient } = await import('@/services/api.js');
-    apiClient.showToast(`Preset "${presetName}" saved`, 'success', 2000);
+    apiClient.showToast(translate('export.presetSaved', { name: presetName }), 'success', 2000);
   }, [presetName, exportSettings, presets]);
 
   const handleDeletePreset = useCallback(async (presetName) => {
     if (presetName in DEFAULT_AUDIO_PRESETS) {
       const { apiClient } = await import('@/services/api.js');
-      apiClient.showToast('Cannot delete default presets', 'warning', 3000);
+      apiClient.showToast(translate('export.presetFixed'), 'warning', 3000);
       return;
     }
     const newPresets = { ...presets };

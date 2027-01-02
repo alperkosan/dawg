@@ -48,8 +48,8 @@ export const coProducerService = {
         (
           (CASE WHEN LOWER(key_signature) = LOWER($1) THEN 25 ELSE 0 END) +
           (CASE 
-            WHEN bpm IS NOT NULL AND ABS(bpm - $2) <= 2 THEN 15
-            WHEN bpm IS NOT NULL AND ABS(bpm - $2) <= 10 THEN 5
+            WHEN bpm IS NOT NULL AND ABS(bpm - $2::float) <= 2 THEN 15
+            WHEN bpm IS NOT NULL AND ABS(bpm - $2::float) <= 10 THEN 5
             ELSE 0 
           END) +
           (SELECT COUNT(*) FROM unnest(tags) t WHERE t = ANY($3)) * 10
@@ -142,8 +142,10 @@ export const coProducerService = {
         return enhanced;
     },
 
-    async generateVariation(prompt: string, context: ProjectContext, options: { promptInfluence?: number } = {}): Promise<any> {
+    async generateVariation(prompt: string, context: ProjectContext, options: { promptInfluence?: number; paid?: boolean } = {}): Promise<any> {
         logger.info(`🎨 CoProducer: Generating variation for prompt: "${prompt}" (Context: ${JSON.stringify(context)})`);
+
+        if (!options.paid) return this.generateMockVariation(prompt, new Error('AI sounds are not open to members yet'));
 
         const client = getElevenLabsClient();
         if (!client) {

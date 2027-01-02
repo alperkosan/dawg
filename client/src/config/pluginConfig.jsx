@@ -73,6 +73,7 @@ import ScratcherUI_V2 from '@/components/plugins/effects/ScratcherUI_V2'; // ✨
 // Master Chain
 import MaximizerUI_V2 from '@/components/plugins/effects/MaximizerUI_V2'; // ✨ v2.0
 import ImagerUI_V2 from '@/components/plugins/effects/ImagerUI_V2'; // ✨ v2.0
+import { METERS } from './meterPlugins';
 
 /**
  * @file pluginConfig.jsx
@@ -209,7 +210,8 @@ export const pluginRegistry = {
         { id: 'band-5', type: 'highshelf', frequency: 10000, gain: 0, q: 0.71, active: true } // Air
       ],
       wet: 1.0,
-      output: 1.0
+      output: 1.0,
+      scSourceId: '' // the channel that dynamic bands with key 'side' listen to
     },
     // v2.0: Factory presets managed by PresetManager
     presets: EQ_FACTORY_PRESETS
@@ -661,5 +663,8 @@ export const pluginRegistry = {
       wet: 1.0
     },
     presets: imagerPresets
-  }
+  },
+
+  // === SHOW, DO NOT TOUCH ===
+  ...METERS
 };

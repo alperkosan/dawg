@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react';
+import { keySources } from '@/lib/audio/mixerRoutes';
 import { useMixerStore } from '@/store/useMixerStore';
 import { D, Dial, Faceplate, Group, Pick, Readout, Screen, Segments, Stack, Switch, U, clamp, toDb, useNodeMessages, usePlugin, useSignal } from '../kit';
 
@@ -100,8 +101,8 @@ function Details({ p, picture, error }) {
   const tracks = useMixerStore((s) => s.mixerTracks);
   const sources = useMemo(() => [
     { value: '', label: t('pressure.This track') },
-    ...tracks.filter((t) => t.id !== p.trackId && t.type !== 'master').map((t) => ({ value: t.id, label: t.name })),
-  ], [tracks, p.trackId, t]);
+    ...keySources(tracks, p.trackId, v.scSourceId).map((t) => ({ value: t.id, label: t.name })),
+  ], [tracks, p.trackId, v.scSourceId, t]);
   const external = Boolean(v.scEnable);
 
   return (

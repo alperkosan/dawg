@@ -3,10 +3,24 @@
  * Individual preset display with download, preview, and rating
  */
 
-import { Download, Star, User, Calendar } from 'lucide-react';
+import { Download, Loader2, Star, Trash2, User, Calendar } from 'lucide-react';
+import { useLocale } from '@/store/useLocaleStore';
 import './PresetCard.css';
 
-export default function PresetCard({ preset, onDownload, onRate }) {
+const ENGINES = { zenith: 'Nova', vasynth: 'Volt' }; // what the instruments are called on screen
+
+/** "3 gün önce" */
+function timeAgo(date, locale) {
+    const days = Math.max(0, Math.floor((Date.now() - new Date(date)) / 86_400_000));
+    const words = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+    if (days < 7) return words.format(-days, 'day');
+    if (days < 30) return words.format(-Math.floor(days / 7), 'week');
+    return days < 365 ? words.format(-Math.floor(days / 30), 'month') : words.format(-Math.floor(days / 365), 'year');
+}
+
+/** @param {'download'|'rate'} [working] What is under way for this preset */
+export default function PresetCard({ preset, working, onDownload, onRate, onDelete }) {
+    const { locale, t } = useLocale();
     const {
         id,
         name,
@@ -22,45 +36,28 @@ export default function PresetCard({ preset, onDownload, onRate }) {
         createdAt,
     } = preset;
 
-    const handleDownloadClick = (e) => {
-        e.stopPropagation();
-        onDownload(id);
-    };
-
-    const handleRatingClick = (rating) => {
-        onRate(id, rating);
-    };
-
-    const formatDate = (date) => {
-        const d = new Date(date);
-        const now = new Date();
-        const diff = now - d;
-        const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-
-        if (days === 0) return 'Today';
-        if (days === 1) return 'Yesterday';
-        if (days < 7) return `${days} days ago`;
-        if (days < 30) return `${Math.floor(days / 7)} weeks ago`;
-        return `${Math.floor(days / 30)} months ago`;
-    };
-
     return (
         <div className="preset-card">
             {/* Header */}
             <div className="preset-card-header">
                 <div className="preset-card-badges">
-                    <div className="preset-card-category">{category}</div>
+                    {category && <div className="preset-card-category">{category}</div>}
                     <div className={`preset-card-engine-badge ${presetType}`}>
-                        {engineType.toUpperCase()}
+                        {ENGINES[engineType] || engineType}
                     </div>
                 </div>
-                <button
-                    className="preset-card-download-btn"
-                    onClick={handleDownloadClick}
-                    title="Download preset"
-                >
-                    <Download size={16} />
-                </button>
+                <div className="preset-card-badges">
+                    {onDelete && (
+                        <button type="button" className="preset-card-download-btn" onClick={onDelete} title={t('presetLib.delete')}
+                            aria-label={`${t('presetLib.delete')}: ${name}`}>
+                            <Trash2 size={16} />
+                        </button>
+                    )}
+                    <button type="button" className="preset-card-download-btn" onClick={() => onDownload(id)} disabled={Boolean(working)}
+                        title={t('presetLib.download')} aria-label={`${t('presetLib.download')}: ${name}`}>
+                        {working === 'download' ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                    </button>
+                </div>
             </div>
 
             {/* Content */}
@@ -88,8 +85,8 @@ export default function PresetCard({ preset, onDownload, onRate }) {
                 <div className="preset-card-stats">
                     <div className="preset-card-stat">
                         <Star size={14} fill={ratingAvg ? 'currentColor' : 'none'} />
-                        <span>{ratingAvg ? Number(ratingAvg).toFixed(1) : 'N/A'}</span>
-                        <span className="preset-card-stat-count">({ratingCount || 0})</span>
+                        <span>{ratingCount ? Number(ratingAvg).toFixed(1) : t('presetLib.noRating')}</span>
+                        {ratingCount > 0 && <span className="preset-card-stat-count">({ratingCount})</span>}
                     </div>
                     <div className="preset-card-stat">
                         <Download size={14} />
@@ -105,7 +102,7 @@ export default function PresetCard({ preset, onDownload, onRate }) {
                     </div>
                     <div className="preset-card-date">
                         <Calendar size={12} />
-                        <span>{formatDate(createdAt)}</span>
+                        <span>{timeAgo(createdAt, locale)}</span>
                     </div>
                 </div>
             </div>
@@ -115,9 +112,12 @@ export default function PresetCard({ preset, onDownload, onRate }) {
                 {[1, 2, 3, 4, 5].map(star => (
                     <button
                         key={star}
+                        type="button"
+                        disabled={Boolean(working)}
                         className={`preset-card-star ${star <= Math.round(ratingAvg || 0) ? 'filled' : ''}`}
-                        onClick={() => handleRatingClick(star)}
-                        title={`Rate ${star} stars`}
+                        onClick={() => onRate(id, star)}
+                        title={t('presetLib.rate', { n: star })}
+                        aria-label={t('presetLib.rate', { n: star })}
                     >
                         <Star size={14} fill={star <= Math.round(ratingAvg || 0) ? 'currentColor' : 'none'} />
                     </button>

@@ -1,10 +1,12 @@
 /**
  * API Client
  * Handles all API requests to backend
- * ✅ Integrated with toast notification system for automatic success/error messages
+ * Tells the user, in their language, why a request failed; what succeeded is for the caller to say
  */
 
 import { useAuthStore } from '../store/useAuthStore.js';
+import { translate, useLocaleStore } from '../store/useLocaleStore.js';
+import { formatBytes } from '../lib/utils/formatBytes.js';
 import {
   startApiRequest,
   finishApiRequest,
@@ -53,7 +55,6 @@ export const ENDPOINTS = {
     GET: (id) => `/presets/${id}`,
     UPDATE: (id) => `/presets/${id}`,
     DELETE: (id) => `/presets/${id}`,
-    DELETE_ADMIN: (id) => `/presets/admin/${id}`,
     DOWNLOAD: (id) => `/presets/${id}/download`,
     RATE: (id) => `/presets/${id}/rate`,
     MY_DOWNLOADS: '/presets/downloads/me',
@@ -68,6 +69,8 @@ export const ENDPOINTS = {
   }
 };
 
+const AUTH_STORAGE = 'dawg-auth-storage'; // the name in useAuthStore
+export const MAX_PROJECT_SIZE = 64 * 1024 * 1024; // in server/src/services/chunkedUpload.ts
 const LARGE_PROJECT = 4 * 1000 * 1000; // bytes; the server takes 4.5 MB in one request
 
 // ✅ Toast notification handler (will be set by App.jsx)
@@ -77,10 +80,53 @@ export function setToastHandler(handler) {
   toastHandler = handler;
 }
 
+let pendingFailure = null; // { reason, timer, action }
+function dropPendingFailure() {
+  clearTimeout(pendingFailure?.timer);
+  pendingFailure = null;
+}
+
+let renewing = null;
+/** Another tab of the same member may have a newer token than this one */
+function storedToken(userId) {
+  try {
+    const { state } = JSON.parse(localStorage.getItem(AUTH_STORAGE));
+    return state.user?.id === userId ? state.accessToken : null;
+  } catch {
+    return null;
+  }
+}
+
+function serverMessage(response, data) {
+  const message = data.error?.message || data.message || `Request failed: ${response.status} ${response.statusText}`;
+  const { details } = data.error || {};
+  // A single wrong field is already the message itself
+  const more = Array.isArray(details) ? details.map((d) => d.message).filter((d) => d && !message.includes(d)).join(', ') : details?.message;
+  return more && !message.includes(more) ? `${message} (${more})` : message;
+}
+
+const KNOWN_CODES = ['TIMEOUT', 'SESSION_ACTIVE', 'PROJECT_VERSION_CONFLICT', 'PROJECT_TOO_LARGE', 'STORAGE_FULL', 'VALIDATION_ERROR', 'INVALID_ID',
+  'EMAIL_TAKEN', 'USERNAME_TAKEN', 'WRONG_CREDENTIALS', 'ACCOUNT_INACTIVE', 'SLUG_TAKEN', 'PACK_NOT_EMPTY'];
+const KNOWN_STATUS = [401, 403, 404, 413, 429];
+
+/** Why a request failed, in the user's language. */
+export function failureReason(error) {
+  if (KNOWN_CODES.includes(error?.code)) return translate(`api.${error.code}`, error.values);
+  const status = error?.status;
+  if (!status) return translate(error instanceof TypeError ? 'api.offline' : 'api.failed');
+  if (status === 401 && !useAuthStore.getState().user) return translate('api.signIn');
+  if (KNOWN_STATUS.includes(status)) return translate(`api.${status}`);
+  return status >= 500 ? translate('api.500') : error.message;
+}
+
+/** A button for the message. Signing in right here keeps what is open; signing out first would reload the page. */
+const signInAgain = (error) => (error?.status === 401
+  ? { label: translate('nav.signIn'), onClick: () => useAuthStore.getState().setSignInOpen(true) }
+  : undefined);
+
 class ApiClient {
   constructor() {
     this.baseURL = API_BASE_URL;
-    this.suppressToasts = false; // Can be set to true to suppress toasts for specific requests
   }
 
   getToken() {
@@ -88,160 +134,155 @@ class ApiClient {
   }
 
   /**
-   * Show toast notification (if handler is available)
+   * Says something to the user. An error takes the place of the one this client was about to
+   * show for the same failure: the caller knows what was tried, the request knows why it failed,
+   * and the user reads both in one message.
+   * @param {{ label: string, onClick: Function }} [action] A button in the message, such as Undo
    */
-  _showToast(message, type, duration) {
-    if (toastHandler && !this.suppressToasts) {
-      toastHandler(message, type, duration);
+  showToast(message, type = 'info', duration = 4000, action) {
+    let text = message;
+    if (type === 'error' && pendingFailure) {
+      if (!text.includes(pendingFailure.reason)) text = `${text}: ${pendingFailure.reason}`;
+      action ||= pendingFailure.action;
+      dropPendingFailure();
     }
+    toastHandler?.(text, type, duration, action);
   }
 
   /**
-   * Public method to show toast notification
+   * For work whose requests keep quiet: what could not be done, and why, in one message.
+   * @param {string} what "The comment could not be deleted"
    */
-  showToast(message, type = 'info', duration = 4000) {
-    if (toastHandler) {
-      toastHandler(message, type, duration);
-    }
+  showFailure(what, error) {
+    toastHandler?.(`${what}: ${failureReason(error)}`, 'error', 6000, signInAgain(error));
   }
 
-  request(endpoint, options = {}) {
-    const url = `${this.baseURL}${endpoint}`;
-    const method = (options.method || 'GET').toUpperCase();
-    const token = this.getToken();
-    const suppressToasts = options.suppressToasts || false;
+  /** A failure nobody else has told the user about by the time its callers have heard of it. */
+  _reportFailure(error) {
+    dropPendingFailure();
+    const reason = failureReason(error);
+    const action = signInAgain(error);
+    pendingFailure = { reason, action, timer: setTimeout(() => { pendingFailure = null; toastHandler?.(reason, 'error', 6000, action); }, 60) };
+  }
+
+  /**
+   * A new access token for the one the server no longer takes. One request for everybody who
+   * waits, and one at a time over all tabs: each renewal uses up the cookie of the one before.
+   * @throws With status 401 the user has to sign in again; anything else is worth another try later
+   */
+  renewToken(refused) {
+    renewing ||= (async () => {
+      const renew = async () => {
+        const { user, accessToken, setUser } = useAuthStore.getState();
+        if (accessToken !== refused) return accessToken;
+        const stored = storedToken(user?.id);
+        if (stored && stored !== refused) {
+          setUser(user, stored);
+          return stored;
+        }
+        const { accessToken: token, userId } = await this.refreshToken();
+        // Somebody else has signed in in this browser. Their token would save this member's work to them.
+        if (userId && user?.id && userId !== user.id) throw Object.assign(new Error('Another member is signed in'), { status: 401 });
+        setUser(user, token);
+        return token;
+      };
+      try {
+        return await (globalThis.navigator?.locks ? navigator.locks.request('dawg-renew-token', renew) : renew());
+      } finally {
+        renewing = null;
+      }
+    })();
+    return renewing;
+  }
+
+  /**
+   * @param {boolean} [options.suppressToasts] The caller tells the user itself, or nobody has to
+   * @param {number} [options.timeoutMs] Give up after this long
+   * Success is never announced here: only the caller knows, in the user's language, what was done.
+   */
+  async request(endpoint, options = {}) {
+    const { suppressToasts = false, timeoutMs, ...rest } = options;
+    const method = (rest.method || 'GET').toUpperCase();
 
     // Smart 429 Circuit Breaker: skip passive background GETs while rate-limit cooldown is active
     const cooldownMs = getRateLimitCooldownMs();
-    const isPassiveBackgroundGet = method === 'GET' && suppressToasts;
-    if (cooldownMs > 0 && isPassiveBackgroundGet) {
+    if (cooldownMs > 0 && method === 'GET' && suppressToasts) {
       const reason = `Rate-limit cooldown active (${Math.ceil(cooldownMs / 1000)}s left)`;
       logSkippedRequest(method, endpoint, reason);
-      const err = new Error(reason);
-      err.status = 429;
-      err.skipped = true;
-      return Promise.reject(err);
+      throw Object.assign(new Error(reason), { status: 429, skipped: true });
     }
 
-    const telemetryHandle = startApiRequest(method, endpoint);
-
-    // Don't set Content-Type if body is not provided (e.g., refresh token endpoint)
-    // Also don't set Content-Type for FormData (multipart/form-data)
-    const hasBody = options.body !== undefined;
-    const isFormData = options.body instanceof FormData;
-
-    const config = {
-      ...options,
-      headers: {
-        ...(hasBody && !isFormData && { 'Content-Type': 'application/json' }),
-        ...(token && { Authorization: `Bearer ${token}` }),
-        ...options.headers,
-      },
-    };
-
-    // Remove suppressToasts from options before passing to fetch
-    delete config.suppressToasts;
-
-    return fetch(url, config)
-      .then(async (response) => {
-        // ✅ FIX: Handle 413 and other status codes before JSON parsing
-        if (response.status === 413) {
-          const errorMessage = 'File too large. Maximum file size is 4.5MB for direct upload.';
-          finishApiRequest(telemetryHandle, { status: 413, headers: response.headers, error: errorMessage });
-          if (!suppressToasts) {
-            this._showToast(errorMessage, 'error', 6000);
-          }
-          const err = new Error(errorMessage);
-          err.status = 413;
-          throw err;
+    const token = this.getToken();
+    try {
+      return await this._send(endpoint, method, rest, token, timeoutMs);
+    } catch (error) {
+      let failure = error;
+      // The access token lives a day, the session a week: an open tab outlives its token
+      if (error.status === 401 && token && (endpoint === ENDPOINTS.AUTH.ME || !endpoint.startsWith('/auth/'))) {
+        try {
+          return await this._send(endpoint, method, rest, await this.renewToken(token), timeoutMs);
+        } catch (again) {
+          failure = again;
         }
-
-        const data = await response.json().catch(() => ({}));
-
-        // Handle errors
-        if (!response.ok) {
-          // ✅ FIX: Better error message extraction with validation details
-          let errorMessage = data.error?.message || data.message || `Request failed: ${response.statusText}`;
-
-          // ✅ FIX: Include validation error details if available
-          if (data.error?.details && Array.isArray(data.error.details)) {
-            const details = data.error.details.map(d => d.message || `${d.path}: ${d.message || 'Invalid'}`).join(', ');
-            if (details) {
-              errorMessage = `${errorMessage} (${details})`;
-            }
-          } else if (data.error?.details && typeof data.error.details === 'object') {
-            // Handle single detail object
-            const detail = data.error.details;
-            if (detail.message) {
-              errorMessage = `${errorMessage}: ${detail.message}`;
-            }
-          }
-
-          finishApiRequest(telemetryHandle, {
-            status: response.status,
-            headers: response.headers,
-            error: errorMessage,
-          });
-
-          // ✅ Show error toast (unless suppressed)
-          if (!suppressToasts) {
-            this._showToast(errorMessage, 'error', 6000);
-          }
-
-          const httpError = new Error(errorMessage);
-          httpError.status = response.status;
-          httpError.code = data.error?.code || data.code;
-          throw httpError;
-        }
-
-        finishApiRequest(telemetryHandle, {
-          status: response.status,
-          headers: response.headers,
-        });
-
-        // ✅ Show success toast for POST/PUT/DELETE operations (unless suppressed)
-        // Only show if backend explicitly returns a message or success field
-        if (!suppressToasts && !options.quietSuccess && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
-          // Check if response has a success message from backend
-          if (data.message) {
-            this._showToast(data.message, 'success', 3000);
-          }
-          // If no message, don't show toast (silent success)
-        }
-
-        return data;
-      })
-      .catch((error) => {
-        // Leaving a room or changing projects intentionally cancels in-flight reads.
-        if (config.signal?.aborted && error?.name === 'AbortError') {
-          finishApiRequest(telemetryHandle, { status: 'CANCELLED' });
-          throw error;
-        }
-        if (telemetryHandle?.entry?.status === 'PENDING') {
-          finishApiRequest(telemetryHandle, {
-            status: error?.status || 'NET_ERR',
-            error: error?.message || 'Network error',
-          });
-        }
-        // Only log non-network errors to avoid console spam
-        if (!error.message?.includes('Failed to fetch') && !error.message?.includes('ERR_CONNECTION_REFUSED')) {
-          console.error('API request failed:', error);
-        }
-
-        // ✅ Show error toast for network errors (unless suppressed)
-        if (!suppressToasts && (error.message?.includes('Failed to fetch') || error.message?.includes('ERR_CONNECTION_REFUSED'))) {
-          this._showToast('Connection error. Please check if the server is running.', 'error', 5000);
-        }
-
-        throw error;
-      });
+      }
+      // Leaving a room or changing projects intentionally cancels in-flight reads.
+      if (rest.signal?.aborted) throw failure;
+      if (failure.status) console.error('API request failed:', failure);
+      if (!suppressToasts) this._reportFailure(failure);
+      throw failure;
+    }
   }
 
-  // Auth endpoints
+  async _send(endpoint, method, options, token, timeoutMs) {
+    const telemetry = startApiRequest(method, endpoint);
+    const limit = timeoutMs && AbortSignal.timeout(timeoutMs);
+    const signal = limit && options.signal ? AbortSignal.any([limit, options.signal]) : limit || options.signal;
+    let response, data;
+    try {
+      response = await fetch(`${this.baseURL}${endpoint}`, {
+        ...options,
+        ...(signal && { signal }),
+        headers: {
+          // None without a body (e.g. refresh), and the browser writes the one of a form itself
+          ...(options.body !== undefined && !(options.body instanceof FormData) && { 'Content-Type': 'application/json' }),
+          ...(token && { Authorization: `Bearer ${token}` }),
+          ...options.headers,
+        },
+      });
+      data = await response.json().catch((error) => {
+        if (signal?.aborted) throw error;
+        return {};
+      });
+    } catch (error) {
+      if (options.signal?.aborted) {
+        finishApiRequest(telemetry, { status: 'CANCELLED' });
+        throw error;
+      }
+      const failure = limit?.aborted ? Object.assign(new Error('The server did not answer in time'), { code: 'TIMEOUT' }) : error;
+      finishApiRequest(telemetry, { status: 'NET_ERR', error: failure?.message || 'Network error' });
+      throw failure;
+    }
+
+    if (!response.ok) {
+      const error = Object.assign(new Error(serverMessage(response, data)), {
+        status: response.status,
+        code: data.error?.code || data.code,
+      });
+      finishApiRequest(telemetry, { status: response.status, headers: response.headers, error: error.message });
+      throw error;
+    }
+    finishApiRequest(telemetry, { status: response.status, headers: response.headers });
+    return data;
+  }
+
+  // Auth endpoints. The forms tell what went wrong themselves; credentials carry the cookie of the session.
   async register(userData) {
-    return this.request('/auth/register', {
+    return this.request(ENDPOINTS.AUTH.REGISTER, {
       method: 'POST',
       body: JSON.stringify(userData),
+      credentials: 'include',
+      suppressToasts: true,
+      timeoutMs: 30_000,
     });
   }
 
@@ -249,14 +290,18 @@ class ApiClient {
     return this.request(ENDPOINTS.AUTH.LOGIN, {
       method: 'POST',
       body: JSON.stringify({ email, password }),
-      credentials: 'include', // For refresh token cookie
+      credentials: 'include',
+      suppressToasts: true,
+      timeoutMs: 30_000,
     });
   }
 
   async refreshToken() {
     return this.request(ENDPOINTS.AUTH.REFRESH, {
       method: 'POST',
-      credentials: 'include', // For refresh token cookie
+      credentials: 'include',
+      suppressToasts: true, // the request that needed it tells
+      timeoutMs: 20_000,
     });
   }
 
@@ -264,26 +309,29 @@ class ApiClient {
     return this.request(ENDPOINTS.AUTH.LOGOUT, {
       method: 'POST',
       credentials: 'include',
+      suppressToasts: true,
+      timeoutMs: 8_000,
     });
   }
 
   async getCurrentUser() {
-    return this.request(ENDPOINTS.AUTH.ME, { suppressToasts: true });
+    return this.request(ENDPOINTS.AUTH.ME, { suppressToasts: true, timeoutMs: 20_000 });
   }
 
   // Project endpoints
-  async getProjects(params = {}) {
+  async getProjects(params = {}, options) {
     const queryString = new URLSearchParams(params).toString();
-    return this.request(`${ENDPOINTS.PROJECTS.LIST}?${queryString}`);
+    return this.request(`${ENDPOINTS.PROJECTS.LIST}?${queryString}`, options);
   }
 
   async getProject(id, options) {
     return this.request(ENDPOINTS.PROJECTS.GET(id), options);
   }
 
-  async createProject(projectData) {
+  async createProject(projectData, { suppressToasts = false } = {}) {
     return this.request(ENDPOINTS.PROJECTS.CREATE, {
       method: 'POST',
+      suppressToasts,
       body: await this._projectBody(projectData),
     });
   }
@@ -303,6 +351,13 @@ class ApiClient {
     if (new Blob([body]).size < LARGE_PROJECT) return body;
     const { projectData, ...rest } = project;
     const file = new Blob([JSON.stringify(projectData)]), id = crypto.randomUUID();
+    if (file.size > MAX_PROJECT_SIZE) {
+      const { locale } = useLocaleStore.getState();
+      throw Object.assign(new Error('The project is too large to save'), {
+        code: 'PROJECT_TOO_LARGE',
+        values: { size: formatBytes(file.size, locale), limit: formatBytes(MAX_PROJECT_SIZE, locale) },
+      });
+    }
     const { uploadInChunks } = await import('../lib/services/uploadService.js');
     await uploadInChunks(file, `/projects/data/${id}/chunks`);
     return JSON.stringify({ ...rest, dataUpload: { id, size: file.size } });
@@ -338,96 +393,86 @@ class ApiClient {
     }
   }
 
-  async deleteProject(id, options) {
-    return this.request(`/projects/${id}`, {
-      ...options,
-      method: 'DELETE',
+  // The window that asks for these shows the wait and the failure itself
+  async deleteProject(id) {
+    return this.request(ENDPOINTS.PROJECTS.DELETE(id), { method: 'DELETE', suppressToasts: true, timeoutMs: 30_000 });
+  }
+
+  /**
+   * Many projects in one request.
+   * @param {'trash'|'restore'|'purge'} action purge deletes for good, and only out of the trash
+   * @returns {Promise<{ done: string[], failed: { id: string, code: string }[] }>}
+   */
+  async changeProjects(action, ids) {
+    return this.request(`/projects/${action}`, {
+      method: 'POST', body: JSON.stringify({ ids }), suppressToasts: true, timeoutMs: 30_000,
     });
   }
 
-  // Assets endpoints
+  // The member's own sounds. The library says itself what went wrong, where the sounds are
+  async _assets(path, method = 'GET', body, options) {
+    return this.request(`/assets${path}`, {
+      method, suppressToasts: true, timeoutMs: 30_000, ...(body && { body: JSON.stringify(body) }), ...options,
+    });
+  }
+
   async getStorageQuota() {
-    return this.request('/assets/quota', {
-      method: 'GET',
-    });
+    return this._assets('/quota');
   }
 
+  /** One page; `total` in the answer is how many there are. */
   async listAssets(params = {}) {
-    const queryString = new URLSearchParams(params).toString();
-    return this.request(`/assets?${queryString}`, {
-      method: 'GET',
-    });
+    return this._assets(`?${new URLSearchParams(params)}`);
   }
 
-  // The library reports on uploads itself, file by file
   async requestUpload(fileData) {
-    return this.request('/assets/upload/request', {
-      method: 'POST',
-      suppressToasts: true,
-      body: JSON.stringify(fileData),
-    });
+    return this._assets('/upload/request', 'POST', fileData);
   }
 
   async completeUpload(assetId) {
-    return this.request(`/assets/upload/complete/${assetId}`, {
-      method: 'POST',
-      suppressToasts: true,
-    });
+    return this._assets(`/upload/complete/${assetId}`, 'POST', undefined, { timeoutMs: 60_000 });
   }
 
   /** Takes back an upload that broke off. */
   async cancelUpload(assetId) {
-    return this.request(`/assets/${assetId}`, {
-      method: 'DELETE',
-      suppressToasts: true,
-    });
+    return this._assets(`/${assetId}`, 'DELETE');
   }
 
-  /** The member's projects that use a sound. */
-  async getAssetUsage(assetId) {
-    return this.request(`/assets/${assetId}/usage`, {
-      method: 'GET',
-    });
+  /**
+   * What would go with these sounds and folders.
+   * @returns {Promise<{ sounds: number, bytes: number, projects: { id: string, title: string, inTrash: boolean }[] }>}
+   */
+  async getAssetsUsage(ids) {
+    return this._assets('/usage', 'POST', { ids });
   }
 
-  async deleteAsset(assetId) {
-    return this.request(`/assets/${assetId}`, {
-      method: 'DELETE',
-    });
+  /**
+   * Many sounds and folders in one request, folders with everything in them.
+   * @returns {Promise<{ done: string[], failed: { id: string, code: string }[], quota: object }>}
+   */
+  async deleteAssets(ids) {
+    return this._assets('/delete', 'POST', { ids });
+  }
+
+  /** @param {string|null} parentFolderId null: out of every folder */
+  async moveAssets(ids, parentFolderId) {
+    return this._assets('/move', 'POST', { ids, parentFolderId });
   }
 
   async renameAsset(assetId, newName) {
-    return this.request(`/assets/${assetId}/rename`, {
-      method: 'PATCH',
-      body: JSON.stringify({ newName }),
-    });
-  }
-
-  async moveAsset(assetId, folderPath, parentFolderId) {
-    return this.request(`/assets/${assetId}/move`, {
-      method: 'PATCH',
-      body: JSON.stringify({ folderPath, parentFolderId }),
-    });
+    return this._assets(`/${assetId}/rename`, 'PATCH', { newName });
   }
 
   async createFolder(name, parentFolderId) {
-    return this.request('/assets/folders', {
-      method: 'POST',
-      body: JSON.stringify({ name, parentFolderId }),
-    });
+    return this._assets('/folders', 'POST', { name, parentFolderId });
   }
 
-  async listFolders(parentFolderId) {
-    const queryString = parentFolderId ? `?parentFolderId=${parentFolderId}` : '';
-    return this.request(`/assets/folders${queryString}`, {
-      method: 'GET',
-    });
-  }
-
-  async deleteFolder(folderId) {
-    return this.request(`/assets/folders/${folderId}`, {
-      method: 'DELETE',
-    });
+  /**
+   * The folders of a pack, such as ['Drums', 'Kicks']. Those that are there already are used.
+   * @returns {Promise<{ ids: string[] }>} the last folder of each path
+   */
+  async ensureFolders(paths, parentFolderId) {
+    return this._assets('/folders/paths', 'POST', { paths, parentFolderId });
   }
 
   // System Assets (DAWG Library) - passive background discovery should not spam error toasts when offline
@@ -477,6 +522,7 @@ class ApiClient {
   async updateSystemCategory(categoryId, updates) {
     return this.request(`/assets/admin/system/categories/${categoryId}`, {
       method: 'PUT',
+      suppressToasts: true,
       body: JSON.stringify(updates),
     });
   }
@@ -488,9 +534,11 @@ class ApiClient {
     });
   }
 
+  // The upload window shows the failure itself
   async requestSystemAssetUpload(payload) {
     return this.request(`/assets/admin/system/assets/upload/request`, {
       method: 'POST',
+      suppressToasts: true,
       body: JSON.stringify(payload),
     });
   }
@@ -498,6 +546,7 @@ class ApiClient {
   async completeSystemAssetUpload(payload) {
     return this.request(`/assets/admin/system/assets/upload/complete`, {
       method: 'POST',
+      suppressToasts: true,
       body: JSON.stringify(payload),
     });
   }
@@ -505,6 +554,8 @@ class ApiClient {
   // ============================================
   // Media Panel API (Feed, Interactions, Notifications)
   // ============================================
+
+  // The lists say themselves that they could not be loaded, and offer another try
 
   /**
    * Get feed projects
@@ -515,11 +566,12 @@ class ApiClient {
     if (filters.limit) params.append('limit', filters.limit);
     if (filters.sort) params.append('sort', filters.sort);
     if (filters.filter) params.append('filter', filters.filter);
-    if (filters.genre) params.append('genre', filters.genre);
+    if (filters.search) params.append('search', filters.search);
 
     const queryString = params.toString();
     return this.request(`/feed${queryString ? `?${queryString}` : ''}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
@@ -540,15 +592,17 @@ class ApiClient {
 
     return this.request(`/feed/trending?${params.toString()}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
   /**
-   * Like/unlike a project
+   * @param {boolean} liked What the member wants it to be, whatever it is on the server
    */
-  async toggleLike(projectId) {
+  async setLiked(projectId, liked) {
     return this.request(`/interactions/projects/${projectId}/like`, {
       method: 'POST',
+      body: JSON.stringify({ liked }),
     });
   }
 
@@ -577,6 +631,7 @@ class ApiClient {
 
     return this.request(`/interactions/projects/${projectId}/comments?${params.toString()}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
@@ -588,14 +643,14 @@ class ApiClient {
   }
 
   async deleteComment(commentId) {
-    return this.request(`/interactions/comments/${commentId}`, { method: 'DELETE' });
+    return this.request(`/interactions/comments/${commentId}`, { method: 'DELETE', suppressToasts: true, timeoutMs: 30_000 });
   }
 
   /**
-   * The user's own activity: 'liked' | 'commented' | 'shared' | 'remixes' | 'playlisted'
+   * The user's own activity: 'liked' | 'commented' | 'shared' | 'remixes' | 'playlisted' | 'collabs'
    */
   async getInteractions(kind, { page = 1, limit = 20 } = {}) {
-    return this.request(`/interactions/${kind}?page=${page}&limit=${limit}`);
+    return this.request(`/interactions/${kind}?page=${page}&limit=${limit}`, { suppressToasts: true });
   }
 
   async reportProject(projectId, reason) {
@@ -607,11 +662,19 @@ class ApiClient {
 
   // Playlists
   async getPlaylists(projectId) {
-    return this.request(`/playlists${projectId ? `?projectId=${projectId}` : ''}`);
+    return this.request(`/playlists${projectId ? `?projectId=${projectId}` : ''}`, { suppressToasts: true });
   }
 
   async createPlaylist(name) {
     return this.request('/playlists', { method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  async renamePlaylist(playlistId, name) {
+    return this.request(`/playlists/${playlistId}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+  }
+
+  async deletePlaylist(playlistId) {
+    return this.request(`/playlists/${playlistId}`, { method: 'DELETE', suppressToasts: true, timeoutMs: 30_000 });
   }
 
   async setInPlaylist(playlistId, projectId, included) {
@@ -619,11 +682,12 @@ class ApiClient {
   }
 
   /**
-   * Share project
+   * Remembers that the member passed the link on
    */
   async shareProject(projectId, platform = null) {
     return this.request(`/interactions/projects/${projectId}/share`, {
       method: 'POST',
+      suppressToasts: true,
       body: JSON.stringify({ platform }),
     });
   }
@@ -646,11 +710,12 @@ class ApiClient {
   }
 
   /**
-   * Follow/unfollow user
+   * @param {boolean} following What the member wants it to be, whatever it is on the server
    */
-  async toggleFollow(userId) {
+  async setFollowing(userId, following) {
     return this.request(`/interactions/users/${userId}/follow`, {
       method: 'POST',
+      body: JSON.stringify({ following }),
     });
   }
 
@@ -667,6 +732,7 @@ class ApiClient {
     const queryString = params.toString();
     return this.request(`/notifications${queryString ? `?${queryString}` : ''}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
@@ -676,6 +742,7 @@ class ApiClient {
   async markNotificationAsRead(notificationId) {
     return this.request(`/notifications/${notificationId}/read`, {
       method: 'PUT',
+      suppressToasts: true,
     });
   }
 
@@ -694,6 +761,7 @@ class ApiClient {
   async deleteNotification(notificationId) {
     return this.request(`/notifications/${notificationId}`, {
       method: 'DELETE',
+      suppressToasts: true,
     });
   }
 
@@ -723,7 +791,7 @@ class ApiClient {
       Object.entries(params).filter(([, v]) => v != null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
-    return this.request(`${ENDPOINTS.PRESETS.LIST}${queryString ? `?${queryString}` : ''}`);
+    return this.request(`${ENDPOINTS.PRESETS.LIST}${queryString ? `?${queryString}` : ''}`, { suppressToasts: true });
   }
 
   async getMyDownloads(params = {}) {
@@ -732,7 +800,7 @@ class ApiClient {
       Object.entries(params).filter(([, v]) => v != null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
-    return this.request(`${ENDPOINTS.PRESETS.MY_DOWNLOADS}${queryString ? `?${queryString}` : ''}`);
+    return this.request(`${ENDPOINTS.PRESETS.MY_DOWNLOADS}${queryString ? `?${queryString}` : ''}`, { suppressToasts: true });
   }
 
   async downloadPreset(presetId) {
@@ -748,9 +816,12 @@ class ApiClient {
     });
   }
 
+  // These windows show the wait and the failure themselves
   async uploadPreset(presetData) {
     return this.request(ENDPOINTS.PRESETS.CREATE, {
       method: 'POST',
+      suppressToasts: true,
+      timeoutMs: 60_000,
       body: JSON.stringify(presetData),
     });
   }
@@ -758,36 +829,21 @@ class ApiClient {
   async deletePreset(presetId) {
     return this.request(ENDPOINTS.PRESETS.DELETE(presetId), {
       method: 'DELETE',
-    });
-  }
-
-  async deletePresetAdmin(presetId) {
-    return this.request(ENDPOINTS.PRESETS.DELETE_ADMIN(presetId), {
-      method: 'DELETE',
+      suppressToasts: true,
+      timeoutMs: 30_000,
     });
   }
 
   // Admin endpoints
-  async uploadSystemAsset(formData) {
-    const token = this.getToken();
-    return fetch(`${this.baseURL}/admin/system/assets`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-      },
-      body: formData,
-    }).then(async (response) => {
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.error?.message || `Upload failed: ${response.statusText}`);
-      }
-      return response.json();
-    });
+  /** Many presets in one request. @returns {Promise<{ done: string[], failed: { id: string, code: string }[] }>} */
+  async deletePresets(ids) {
+    return this.request('/presets/admin/delete', { method: 'POST', body: JSON.stringify({ ids }), suppressToasts: true, timeoutMs: 30_000 });
   }
 
   async updateSystemAsset(assetId, updates) {
     return this.request(`/admin/system/assets/${assetId}`, {
       method: 'PUT',
+      suppressToasts: true,
       body: JSON.stringify(updates),
     });
   }
@@ -795,12 +851,15 @@ class ApiClient {
   async deleteSystemAsset(assetId) {
     return this.request(`/admin/system/assets/${assetId}`, {
       method: 'DELETE',
+      suppressToasts: true,
+      timeoutMs: 30_000,
     });
   }
 
   async createSystemPack(packData) {
     return this.request(`/assets/admin/system/packs`, {
       method: 'POST',
+      suppressToasts: true,
       body: JSON.stringify(packData),
     });
   }
@@ -808,14 +867,14 @@ class ApiClient {
   async updateSystemPack(packId, updates) {
     return this.request(`/assets/admin/system/packs/${packId}`, {
       method: 'PUT',
+      suppressToasts: true,
       body: JSON.stringify(updates),
     });
   }
 
-  async deleteSystemPack(packId) {
-    return this.request(`/assets/admin/system/packs/${packId}`, {
-      method: 'DELETE',
-    });
+  /** Many packs in one request. @returns {Promise<{ done: string[], failed: { id: string, code: string }[] }>} */
+  async deleteSystemPacks(ids) {
+    return this.request('/assets/admin/system/packs/delete', { method: 'POST', body: JSON.stringify({ ids }), suppressToasts: true, timeoutMs: 30_000 });
   }
 
   // Co-Producer endpoints
@@ -826,10 +885,11 @@ class ApiClient {
     });
   }
 
-  async generateCoProducerVariation(prompt, options = {}) {
+  /** @param {object} context What is known about the song: bpm, key, energy */
+  async generateCoProducerVariation(prompt, context = {}, options = {}) {
     return this.request(ENDPOINTS.CO_PRODUCER.GENERATE, {
       method: 'POST',
-      body: JSON.stringify({ prompt, ...options }),
+      body: JSON.stringify({ prompt, context, options }),
     });
   }
 }

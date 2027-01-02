@@ -2,7 +2,7 @@
  * Notifications View - Nocturnal Studio Activity Stream
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Heart,
@@ -20,8 +20,12 @@ import {
 import { apiClient } from '@/services/api.js';
 import { CreditNotice } from '@/features/sessions/SessionsUI';
 import { useSessions } from '@/features/sessions/useSessions';
+import { usePagedList } from '@/hooks/usePagedList';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { useOpenStudio } from '@/hooks/useOpenStudio';
+import ListEnd from '../ListEnd';
+import MembersOnly from '../MembersOnly';
 import './NotificationsView.css';
 
 const NOTIFICATION_TYPES = {
@@ -59,14 +63,12 @@ function InviteActions({ inviteId, locale }) {
   </>;
 }
 
-function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, locale, t }) {
+function NotificationItem({ notification, busy, onMarkRead, onDelete, onNavigate, locale, t }) {
   const Icon = TYPE_ICONS[notification.type] || Bell;
   const isRead = notification.isRead || false;
 
   const handleClick = () => {
-    if (!isRead) {
-      onMarkRead(notification.id);
-    }
+    if (!isRead && !busy) onMarkRead(notification, true);
     if (notification.type !== NOTIFICATION_TYPES.STUDIO_INVITE && onNavigate && notification.data?.projectId) {
       onNavigate(notification.data.projectId);
     }
@@ -151,6 +153,7 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, loca
   return (
     <div
       className={`notification-item ${isRead ? 'read' : 'unread'}`}
+      aria-busy={busy}
       onClick={handleClick}
     >
       <div className="notification-item__icon">
@@ -169,9 +172,11 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, loca
             className="notification-item__action-btn"
             onClick={(e) => {
               e.stopPropagation();
-              onMarkRead(notification.id);
+              onMarkRead(notification);
             }}
-            title={t('media.notifMarkAll')}
+            disabled={busy}
+            title={t('media.notifMarkOne')}
+            aria-label={t('media.notifMarkOne')}
           >
             <Check size={14} />
           </button>
@@ -181,11 +186,13 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, loca
           className="notification-item__action-btn"
           onClick={(e) => {
             e.stopPropagation();
-            onDelete(notification.id);
+            onDelete(notification);
           }}
-          title={locale === 'tr' ? 'Sil' : 'Delete'}
+          disabled={busy}
+          title={t('media.delete')}
+          aria-label={t('media.delete')}
         >
-          <X size={14} />
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
         </button>
       </div>
     </div>
@@ -196,20 +203,14 @@ export default function NotificationsView() {
   const { locale, t } = useLocale();
   const openStudio = useOpenStudio();
   const pending = useSessions(s => s.incoming.map(invite => invite.id).join(','));
-  const [notifications, setNotifications] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const member = useAuthStore((s) => s.user?.id);
+  const [busyIds, setBusyIds] = useState(() => new Set());
+  const [markingAll, setMarkingAll] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [filters, setFilters] = useState({
     unreadOnly: false,
     type: null,
   });
-  const [currentPage, setCurrentPage] = useState(1);
-  const [hasNextPage, setHasNextPage] = useState(false);
-  const [isFetchingNextPage, setIsFetchingNextPage] = useState(false);
-  const scrollContainerRef = useRef(null);
-  const observerRef = useRef(null);
-
   const typeOptions = [
     { value: NOTIFICATION_TYPES.PROJECT_LIKED, label: t('media.tabLikes') },
     { value: NOTIFICATION_TYPES.PROJECT_COMMENTED, label: t('media.tabComments') },
@@ -219,119 +220,70 @@ export default function NotificationsView() {
     { value: NOTIFICATION_TYPES.STUDIO_INVITE, label: 'DAWG Sessions' },
   ];
 
-  const loadNotifications = useCallback(async (page = 1, append = false) => {
-    try {
-      if (page === 1) {
-        setIsLoading(true);
-        setError(null);
-      } else {
-        setIsFetchingNextPage(true);
-      }
+  const fetchPage = useMemo(() => (member ? (page, limit) => apiClient.getNotifications({
+    page, limit, unreadOnly: filters.unreadOnly || undefined, type: filters.type || undefined,
+  }) : null), [filters, member]);
+  const list = usePagedList(fetchPage, 'notifications');
+  const { items: notifications, loading, error, hasMore, answer, reload, change, remove } = list;
 
-      const response = await apiClient.getNotifications({
-        page,
-        limit: 20,
-        unreadOnly: filters.unreadOnly || undefined,
-        type: filters.type || undefined,
-      });
+  useEffect(() => { if (answer) setUnreadCount(answer.unreadCount || 0); }, [answer]);
 
-      const list = response.notifications || [];
-      if (append) {
-        setNotifications((prev) => [...prev, ...list]);
-      } else {
-        setNotifications(list);
-      }
-
-      setUnreadCount(response.unreadCount || 0);
-      setHasNextPage(Boolean(response.pagination?.hasMore));
-      setCurrentPage(page);
-    } catch (err) {
-      setError(err);
-      setTimeout(() => {
-        apiClient.showToast(t('media.notifError'), 'error');
-      }, 0);
-    } finally {
-      setIsLoading(false);
-      setIsFetchingNextPage(false);
-    }
-  }, [filters, t]);
-
+  // An invitation that came or went changes its notification too
+  const invites = useRef(pending);
   useEffect(() => {
-    setCurrentPage(1);
-    setNotifications([]);
-    loadNotifications(1, false);
-  }, [filters, loadNotifications, pending]);
+    if (invites.current === pending) return;
+    invites.current = pending;
+    if (member) reload();
+  }, [pending, reload, member]);
 
-  const handleMarkRead = async (notificationId) => {
+  const oneLess = (notification) => { if (!notification.isRead) setUnreadCount((n) => Math.max(0, n - 1)); };
+
+  /** One thing at a time for each notification, told once when it does not work */
+  const work = async (notification, job, failed) => {
+    if (busyIds.has(notification.id)) return;
+    const mark = (on) => setBusyIds((prev) => { const next = new Set(prev); next[on ? 'add' : 'delete'](notification.id); return next; });
+    mark(true);
     try {
-      await apiClient.markNotificationAsRead(notificationId);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n))
-      );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
+      await job();
     } catch (err) {
-      console.error('Failed to mark notification as read:', err);
+      if (err.status === 404) { // deleted in another tab
+        remove(notification.id);
+        oneLess(notification);
+      } else if (failed) apiClient.showFailure(failed, err);
+    } finally {
+      mark(false);
     }
   };
+
+  /** @param {boolean} [quietly] It was opened: whether it counts as read is of no matter then */
+  const handleMarkRead = (notification, quietly = false) => work(notification, async () => {
+    await apiClient.markNotificationAsRead(notification.id);
+    change(notification.id, { isRead: true });
+    oneLess(notification);
+  }, !quietly && t('media.notifChangeFailed'));
 
   const handleMarkAllRead = async () => {
+    setMarkingAll(true);
     try {
       await apiClient.markAllNotificationsAsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      notifications.forEach((n) => { if (!n.isRead) change(n.id, { isRead: true }); });
       setUnreadCount(0);
-    } catch (err) {
-      console.error('Failed to mark all notifications as read:', err);
+    } catch {
+      apiClient.showToast(t('media.notifChangeFailed'), 'error');
+    } finally {
+      setMarkingAll(false);
     }
   };
 
-  const handleDelete = async (notificationId) => {
-    try {
-      await apiClient.deleteNotification(notificationId);
-      const deleted = notifications.find((n) => n.id === notificationId);
-      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
-      if (deleted && !deleted.isRead) {
-        setUnreadCount((prev) => Math.max(0, prev - 1));
-      }
-    } catch (err) {
-      console.error('Failed to delete notification:', err);
-    }
-  };
+  const handleDelete = (notification) => work(notification, async () => {
+    await apiClient.deleteNotification(notification.id);
+    remove(notification.id);
+    oneLess(notification);
+  }, t('media.notifDeleteFailed'));
 
   const handleNavigate = (projectId) => {
     openStudio(projectId);
   };
-
-  const handleLoadMore = useCallback(() => {
-    if (!isFetchingNextPage && hasNextPage) {
-      loadNotifications(currentPage + 1, true);
-    }
-  }, [currentPage, hasNextPage, isFetchingNextPage, loadNotifications]);
-
-  useEffect(() => {
-    if (!hasNextPage || isFetchingNextPage) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) {
-          handleLoadMore();
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    observerRef.current = observer;
-
-    const lastItem = scrollContainerRef.current?.lastElementChild;
-    if (lastItem) {
-      observer.observe(lastItem);
-    }
-
-    return () => {
-      if (observerRef.current) {
-        observerRef.current.disconnect();
-      }
-    };
-  }, [hasNextPage, isFetchingNextPage, handleLoadMore, notifications.length]);
 
   return (
     <div className="notifications-view">
@@ -375,8 +327,9 @@ export default function NotificationsView() {
               type="button"
               className="notifications-view__action-btn"
               onClick={handleMarkAllRead}
+              disabled={markingAll}
             >
-              <Check size={14} />
+              {markingAll ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
               <span>{t('media.notifMarkAll')}</span>
             </button>
           )}
@@ -385,24 +338,25 @@ export default function NotificationsView() {
 
       {/* Stream */}
       <div className="notifications-view__scroll">
-        <div className="notifications-view__content" ref={scrollContainerRef}>
-          {error ? (
-            <div className="notifications-view__state">
+        <div className="notifications-view__content">
+          {!member ? <MembersOnly /> : error ? (
+            <div className="notifications-view__state" role="alert">
               <AlertCircle size={26} className="notifications-view__icon--error" />
-              <p>{t('media.notifError')}</p>
+              <p>{t('media.notifError')}: {error}</p>
               <button
                 type="button"
-                onClick={() => loadNotifications(1, false)}
+                onClick={list.reload}
                 className="notifications-view__retry-btn"
               >
                 <RefreshCw size={14} />
                 <span>{t('media.retry')}</span>
               </button>
             </div>
-          ) : isLoading && notifications.length === 0 ? (
+          ) : notifications.length === 0 && (loading || hasMore) ? (
             <div className="notifications-view__state">
               <Loader2 size={22} className="animate-spin" />
               <span>{t('media.notifLoading')}</span>
+              <ListEnd list={list} />
             </div>
           ) : notifications.length === 0 ? (
             <div className="notifications-view__state">
@@ -424,6 +378,7 @@ export default function NotificationsView() {
                 <NotificationItem
                   key={notification.id}
                   notification={notification}
+                  busy={busyIds.has(notification.id)}
                   onMarkRead={handleMarkRead}
                   onDelete={handleDelete}
                   onNavigate={handleNavigate}
@@ -431,12 +386,7 @@ export default function NotificationsView() {
                   t={t}
                 />
               ))}
-              {isFetchingNextPage && (
-                <div className="notifications-view__loading-more">
-                  <Loader2 size={16} className="animate-spin" />
-                  <span>{t('media.loadingMore')}</span>
-                </div>
-              )}
+              <ListEnd list={list} />
             </div>
           )}
         </div>

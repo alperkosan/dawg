@@ -4,7 +4,7 @@
  */
 
 import { getDatabase } from './database.js';
-import { NotFoundError } from '../utils/errors.js';
+import { BadRequestError, NotFoundError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 
 export interface Preset {
@@ -30,13 +30,10 @@ export interface Preset {
     updated_at: Date;
 }
 
-export interface PresetRating {
-    id: string;
-    preset_id: string;
-    user_id: string;
-    rating: number;
-    created_at: Date;
-}
+/** Everything but the sound itself */
+const LIST_COLUMNS = `p.id, p.user_id, p.name, p.description, p.preset_type, p.engine_type, p.category, p.tags, p.genre,
+  p.downloads_count, p.rating_avg, p.rating_count, p.is_public, p.is_featured, p.created_at, p.updated_at,
+  COALESCE(u.display_name, u.username) AS "userName"`;
 
 /**
  * Create preset
@@ -44,13 +41,13 @@ export interface PresetRating {
 export async function createPreset(data: {
     userId: string;
     name: string;
-    description?: string;
+    description?: string | null;
     presetType: 'instrument' | 'effect';
     engineType: string;
-    category?: string;
+    category?: string | null;
     presetData: Record<string, any>;
     tags?: string[];
-    genre?: string;
+    genre?: string | null;
     isPublic?: boolean;
 }): Promise<Preset> {
     const db = getDatabase();
@@ -104,11 +101,11 @@ export async function updatePreset(
     id: string,
     data: {
         name?: string;
-        description?: string;
-        category?: string;
+        description?: string | null;
+        category?: string | null;
         presetData?: Record<string, any>;
         tags?: string[];
-        genre?: string;
+        genre?: string | null;
         isPublic?: boolean;
     }
 ): Promise<Preset> {
@@ -148,7 +145,7 @@ export async function updatePreset(
     }
 
     if (updates.length === 0) {
-        throw new Error('No fields to update');
+        throw new BadRequestError('No fields to update');
     }
 
     updates.push(`updated_at = NOW()`);
@@ -187,10 +184,18 @@ export async function deletePreset(id: string): Promise<void> {
     logger.info(`🗑️ Preset deleted: ${id}`);
 }
 
+/** Deletes many, and says which were there. */
+export async function deletePresets(ids: string[]): Promise<string[]> {
+    const { rows } = await getDatabase().query<{ id: string }>('DELETE FROM presets WHERE id = ANY($1::uuid[]) RETURNING id', [ids]);
+    return rows.map((row) => row.id);
+}
+
 /**
- * List presets with filters
+ * List presets with filters. The caller has checked sortBy and sortOrder: they go into the SQL as they are.
  */
 export async function listPresets(options: {
+    /** Only public presets and those of this user (null = visitor). Leave out for an admin. */
+    visibleTo?: string | null;
     userId?: string;
     presetType?: 'instrument' | 'effect';
     engineType?: string;
@@ -200,298 +205,85 @@ export async function listPresets(options: {
     search?: string;
     isPublic?: boolean;
     isFeatured?: boolean;
-    page?: number;
-    limit?: number;
-    sortBy?: 'created_at' | 'downloads_count' | 'rating_avg';
-    sortOrder?: 'asc' | 'desc';
+    page: number;
+    limit: number;
+    sortBy: 'created_at' | 'downloads_count' | 'rating_avg';
+    sortOrder: 'asc' | 'desc';
 }): Promise<{ presets: Preset[]; total: number }> {
-    const db = getDatabase();
-
-    const page = options.page || 1;
-    const limit = Math.min(options.limit || 20, 100); // Max 100 per page
-    const offset = (page - 1) * limit;
-    const sortBy = options.sortBy || 'created_at';
-    const sortOrder = options.sortOrder || 'desc';
-
     const conditions: string[] = [];
-    const values: any[] = [];
-    let paramIndex = 1;
+    const values: unknown[] = [];
+    const where = (condition: (param: string) => string, value: unknown) => {
+        values.push(value);
+        conditions.push(condition(`$${values.length}`));
+    };
 
-    if (options.userId) {
-        conditions.push(`user_id = $${paramIndex++}`);
-        values.push(options.userId);
-    }
-
-    if (options.presetType) {
-        conditions.push(`preset_type = $${paramIndex++}`);
-        values.push(options.presetType);
-    }
-
-    if (options.engineType) {
-        conditions.push(`engine_type = $${paramIndex++}`);
-        values.push(options.engineType);
-    }
-
-    if (options.category) {
-        conditions.push(`category = $${paramIndex++}`);
-        values.push(options.category);
-    }
-
-    if (options.tags && options.tags.length > 0) {
-        conditions.push(`tags && $${paramIndex++}`);
-        values.push(options.tags);
-    }
-
-    if (options.genre) {
-        conditions.push(`genre = $${paramIndex++}`);
-        values.push(options.genre);
-    }
-
+    if (options.visibleTo !== undefined) where((v) => `(p.is_public OR p.user_id = ${v}::uuid)`, options.visibleTo);
+    if (options.userId) where((v) => `p.user_id = ${v}`, options.userId);
+    if (options.presetType) where((v) => `p.preset_type = ${v}`, options.presetType);
+    if (options.engineType) where((v) => `p.engine_type = ${v}`, options.engineType);
+    if (options.category) where((v) => `p.category = ${v}`, options.category);
+    if (options.tags?.length) where((v) => `p.tags && ${v}`, options.tags);
+    if (options.genre) where((v) => `p.genre = ${v}`, options.genre);
+    if (options.isPublic !== undefined) where((v) => `p.is_public = ${v}`, options.isPublic);
+    if (options.isFeatured !== undefined) where((v) => `p.is_featured = ${v}`, options.isFeatured);
     if (options.search) {
-        conditions.push(`(
-      to_tsvector('english', name || ' ' || COALESCE(description, '')) @@ plainto_tsquery('english', $${paramIndex})
-    )`);
-        values.push(options.search);
-        paramIndex++;
+        // Parts of words too: the list is searched while somebody types
+        where(contains, anyPlace(options.search));
     }
-
-    if (options.isPublic !== undefined) {
-        conditions.push(`is_public = $${paramIndex++}`);
-        values.push(options.isPublic);
-    }
-
-    if (options.isFeatured !== undefined) {
-        conditions.push(`is_featured = $${paramIndex++}`);
-        values.push(options.isFeatured);
-    }
-
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-
-    // Get total count
-    const countResult = await db.query(
-        `SELECT COUNT(*) as total FROM presets ${whereClause}`,
-        values
-    );
-    const total = parseInt(countResult.rows[0].total, 10);
-
-    // Get presets
-    const presetsResult = await db.query<Preset>(
-        `SELECT p.*, COALESCE(u.display_name, u.username) as "userName"
-     FROM presets p
-     LEFT JOIN users u ON u.id = p.user_id
-     ${whereClause}
-     ORDER BY p.${sortBy} ${sortOrder}
-     LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
-        [...values, limit, offset]
-    );
-
-    return {
-        presets: presetsResult.rows,
-        total,
-    };
+    return findList(
+        `FROM presets p LEFT JOIN users u ON u.id = p.user_id ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''}`,
+        `p.${options.sortBy} ${options.sortOrder}`, values, options);
 }
 
-/**
- * Search presets (full-text search)
- */
-export async function searchPresets(query: string, options: {
-    presetType?: 'instrument' | 'effect';
-    engineType?: string;
-    limit?: number;
-}): Promise<Preset[]> {
+const contains = (v: string) =>
+    `(p.name ILIKE ${v} OR p.description ILIKE ${v} OR p.tags::text ILIKE ${v} OR u.username ILIKE ${v} OR u.display_name ILIKE ${v})`;
+const anyPlace = (words: string) => `%${words.replace(/[\\%_]/g, '\\$&')}%`;
+
+async function findList(from: string, orderBy: string, values: unknown[], { page, limit }: { page: number; limit: number }) {
     const db = getDatabase();
-
-    const limit = Math.min(options.limit || 20, 100);
-    const conditions: string[] = [
-        `to_tsvector('english', name || ' ' || COALESCE(description, '')) @@ plainto_tsquery('english', $1)`,
-        `is_public = true`
-    ];
-    const values: any[] = [query];
-    let paramIndex = 2;
-
-    if (options.presetType) {
-        conditions.push(`preset_type = $${paramIndex++}`);
-        values.push(options.presetType);
-    }
-
-    if (options.engineType) {
-        conditions.push(`engine_type = $${paramIndex++}`);
-        values.push(options.engineType);
-    }
-
-    const result = await db.query<Preset>(
-        `SELECT * FROM presets
-     WHERE ${conditions.join(' AND ')}
-     ORDER BY rating_avg DESC, downloads_count DESC
-     LIMIT $${paramIndex}`,
-        [...values, limit]
+    const count = await db.query<{ total: number }>(`SELECT COUNT(*)::int AS total ${from}`, values);
+    const { rows } = await db.query<Preset>(
+        `SELECT ${LIST_COLUMNS} ${from} ORDER BY ${orderBy}, p.id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+        [...values, limit, (page - 1) * limit]
     );
-
-    return result.rows;
+    return { presets: rows, total: count.rows[0].total };
 }
 
-/**
- * Rate preset
- */
-export async function ratePreset(data: {
-    presetId: string;
-    userId: string;
-    rating: number;
-}): Promise<PresetRating> {
+/** The member's opinion, one for each preset. Returns what all opinions come to now. */
+export async function ratePreset({ presetId, userId, rating }: { presetId: string; userId: string; rating: number }) {
     const db = getDatabase();
-
-    if (data.rating < 1 || data.rating > 5) {
-        throw new Error('Rating must be between 1 and 5');
-    }
-
-    const result = await db.query<PresetRating>(
-        `INSERT INTO preset_ratings (preset_id, user_id, rating)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (preset_id, user_id)
-     DO UPDATE SET rating = $3, created_at = NOW()
-     RETURNING *`,
-        [data.presetId, data.userId, data.rating]
-    );
-
-    logger.info(`⭐ Preset rated: ${data.presetId} by user ${data.userId} (${data.rating}/5)`);
-    return result.rows[0];
-}
-
-/**
- * Download preset (track download)
- */
-export async function downloadPreset(data: {
-    presetId: string;
-    userId: string;
-}): Promise<void> {
-    const db = getDatabase();
-
     await db.query(
-        `INSERT INTO user_preset_downloads (user_id, preset_id)
-     VALUES ($1, $2)
-     ON CONFLICT (user_id, preset_id) DO NOTHING`,
-        [data.userId, data.presetId]
+        `INSERT INTO preset_ratings (preset_id, user_id, rating) VALUES ($1, $2, $3)
+         ON CONFLICT (preset_id, user_id) DO UPDATE SET rating = $3, created_at = NOW()`,
+        [presetId, userId, rating]
     );
-
-    logger.info(`⬇️ Preset downloaded: ${data.presetId} by user ${data.userId}`);
+    const { rows: [now] } = await db.query('SELECT rating_avg, rating_count FROM presets WHERE id = $1', [presetId]);
+    if (!now) throw new NotFoundError('Preset not found');
+    return { ratingAvg: Number(now.rating_avg), ratingCount: now.rating_count as number };
 }
 
-/**
- * Get user's downloaded presets
- */
+/** Counts each member once. Returns the number of downloads. */
+export async function downloadPreset({ presetId, userId }: { presetId: string; userId: string }): Promise<number> {
+    const db = getDatabase();
+    await db.query(
+        'INSERT INTO user_preset_downloads (user_id, preset_id) VALUES ($1, $2) ON CONFLICT (user_id, preset_id) DO NOTHING',
+        [userId, presetId]
+    );
+    const { rows: [now] } = await db.query<{ downloads_count: number }>('SELECT downloads_count FROM presets WHERE id = $1', [presetId]);
+    return now?.downloads_count ?? 0;
+}
+
+/** What the member has downloaded, the latest first. */
 export async function getUserDownloads(userId: string, options: {
-    page?: number;
-    limit?: number;
+    page: number;
+    limit: number;
     presetType?: 'instrument' | 'effect';
     engineType?: string;
+    search?: string;
 }): Promise<{ presets: Preset[]; total: number }> {
-    const db = getDatabase();
-
-    const page = options.page || 1;
-    const limit = Math.min(options.limit || 20, 100);
-    const offset = (page - 1) * limit;
-
-    const conditions: string[] = [`upd.user_id = $1`];
-    const values: any[] = [userId];
-    let paramIndex = 2;
-
-    if (options.presetType) {
-        conditions.push(`p.preset_type = $${paramIndex++}`);
-        values.push(options.presetType);
-    }
-
-    if (options.engineType) {
-        conditions.push(`p.engine_type = $${paramIndex++}`);
-        values.push(options.engineType);
-    }
-
-    const whereClause = `WHERE ${conditions.join(' AND ')}`;
-
-    // Get total count
-    const countResult = await db.query(
-        `SELECT COUNT(*) as total 
-     FROM user_preset_downloads upd
-     JOIN presets p ON p.id = upd.preset_id
-     ${whereClause}`,
-        values
-    );
-    const total = parseInt(countResult.rows[0].total, 10);
-
-    // Get presets
-    const result = await db.query<Preset>(
-        `SELECT p.*, COALESCE(u.display_name, u.username) as "userName"
-     FROM user_preset_downloads upd
-     JOIN presets p ON p.id = upd.preset_id
-     LEFT JOIN users u ON u.id = p.user_id
-     ${whereClause}
-     ORDER BY upd.downloaded_at DESC
-     LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
-        [...values, limit, offset]
-    );
-
-    return {
-        presets: result.rows,
-        total,
-    };
-}
-
-/**
- * Check if user owns preset
- */
-export async function isPresetOwner(presetId: string, userId: string): Promise<boolean> {
-    const preset = await findPresetById(presetId);
-    return preset?.user_id === userId;
-}
-
-/**
- * Get popular presets
- */
-export async function getPopularPresets(options: {
-    presetType?: 'instrument' | 'effect';
-    engineType?: string;
-    limit?: number;
-}): Promise<Preset[]> {
-    const db = getDatabase();
-
-    const limit = Math.min(options.limit || 10, 50);
-    const conditions: string[] = ['is_public = true'];
-    const values: any[] = [];
-    let paramIndex = 1;
-
-    if (options.presetType) {
-        conditions.push(`preset_type = $${paramIndex++}`);
-        values.push(options.presetType);
-    }
-
-    if (options.engineType) {
-        conditions.push(`engine_type = $${paramIndex++}`);
-        values.push(options.engineType);
-    }
-
-    const result = await db.query<Preset>(
-        `SELECT * FROM presets
-     WHERE ${conditions.join(' AND ')}
-     ORDER BY downloads_count DESC, rating_avg DESC
-     LIMIT $${paramIndex}`,
-        [...values, limit]
-    );
-
-    return result.rows;
-}
-
-/**
- * Get featured presets
- */
-export async function getFeaturedPresets(limit: number = 10): Promise<Preset[]> {
-    const db = getDatabase();
-
-    const result = await db.query<Preset>(
-        `SELECT * FROM presets
-     WHERE is_featured = true AND is_public = true
-     ORDER BY created_at DESC
-     LIMIT $1`,
-        [Math.min(limit, 50)]
-    );
-
-    return result.rows;
+    return findList(
+        `FROM user_preset_downloads upd JOIN presets p ON p.id = upd.preset_id LEFT JOIN users u ON u.id = p.user_id
+         WHERE upd.user_id = $1 AND ($2::text IS NULL OR p.preset_type = $2) AND ($3::text IS NULL OR p.engine_type = $3)
+           AND ${contains('$4')}`,
+        'upd.downloaded_at DESC', [userId, options.presetType ?? null, options.engineType ?? null, anyPlace(options.search ?? '')], options);
 }

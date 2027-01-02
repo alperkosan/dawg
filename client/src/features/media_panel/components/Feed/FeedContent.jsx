@@ -2,61 +2,28 @@
  * Feed Content - Nocturnal sound feed stream
  */
 
-import React, { useEffect, useRef } from 'react';
-import { Loader2, RefreshCw, AlertCircle, Disc3, SearchX } from 'lucide-react';
+import React from 'react';
+import { RefreshCw, AlertCircle, Disc3, SearchX } from 'lucide-react';
 import { useLocale } from '@/store/useLocaleStore';
+import ListEnd from '../ListEnd';
 import ProjectCard from './ProjectCard';
 import ProjectCardSkeleton from './ProjectCardSkeleton';
 import './FeedContent.css';
 
-export default function FeedContent({
-  projects,
-  isLoading,
-  error,
-  hasNextPage,
-  isFetchingNextPage,
-  onLoadMore,
-  onRefresh,
-  searchQuery = '',
-  onClearSearch,
-}) {
+/**
+ * @param {object} list From usePagedList
+ * @param {boolean} searching The server has not been asked for the words in the search box yet
+ */
+export default function FeedContent({ projects, list, searching, searchQuery = '', following, onClearSearch }) {
   const { t } = useLocale();
-  const scrollContainerRef = useRef(null);
-  const observerRef = useRef(null);
 
-  // Infinite scroll: Observe last element
-  useEffect(() => {
-    if (!hasNextPage || isFetchingNextPage) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) {
-          onLoadMore();
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    observerRef.current = observer;
-
-    const lastCard = scrollContainerRef.current?.lastElementChild;
-    if (lastCard) {
-      observer.observe(lastCard);
-    }
-
-    return () => {
-      if (observerRef.current) {
-        observerRef.current.disconnect();
-      }
-    };
-  }, [hasNextPage, isFetchingNextPage, onLoadMore, projects.length]);
-
-  if (error) {
+  if (list.error) {
     return (
-      <div className="feed-content__state">
+      <div className="feed-content__state" role="alert">
         <AlertCircle size={26} className="feed-content__state-icon feed-content__state-icon--error" />
         <h3>{t('media.feedError')}</h3>
-        <button type="button" onClick={onRefresh} className="feed-content__retry-btn">
+        <p>{list.error}</p>
+        <button type="button" onClick={list.reload} className="feed-content__retry-btn">
           <RefreshCw size={14} />
           <span>{t('media.retry')}</span>
         </button>
@@ -64,9 +31,9 @@ export default function FeedContent({
     );
   }
 
-  if (isLoading && projects.length === 0) {
+  if (projects.length === 0 && (list.loading || searching)) {
     return (
-      <div className="feed-content" ref={scrollContainerRef}>
+      <div className="feed-content">
         {Array.from({ length: 4 }).map((_, i) => (
           <ProjectCardSkeleton key={i} />
         ))}
@@ -75,39 +42,25 @@ export default function FeedContent({
   }
 
   if (projects.length === 0) {
-    const isSearching = Boolean(searchQuery.trim());
     return (
       <div className="feed-content__state">
-        {isSearching ? (
-          <SearchX size={28} className="feed-content__state-icon" />
-        ) : (
-          <Disc3 size={28} className="feed-content__state-icon" />
-        )}
-        <h3>{isSearching ? t('media.searchEmpty') : t('media.feedEmpty')}</h3>
-        {!isSearching && <p>{t('media.feedEmptySub')}</p>}
-        <button
-          type="button"
-          onClick={isSearching ? onClearSearch : onRefresh}
-          className="feed-content__retry-btn"
-        >
+        {searchQuery
+          ? <SearchX size={28} className="feed-content__state-icon" />
+          : <Disc3 size={28} className="feed-content__state-icon" />}
+        <h3>{t(searchQuery ? 'media.searchEmpty' : following ? 'media.followingEmpty' : 'media.feedEmpty')}</h3>
+        {!searchQuery && <p>{t(following ? 'media.followingEmptySub' : 'media.feedEmptySub')}</p>}
+        <button type="button" onClick={searchQuery ? onClearSearch : list.reload} className="feed-content__retry-btn">
           <RefreshCw size={14} />
-          <span>{isSearching ? t('media.clearSearch') : t('media.refresh')}</span>
+          <span>{t(searchQuery ? 'media.clearSearch' : 'media.refresh')}</span>
         </button>
       </div>
     );
   }
 
   return (
-    <div className="feed-content" ref={scrollContainerRef}>
-      {projects.map((project) => (
-        <ProjectCard key={project.id} project={project} />
-      ))}
-      {isFetchingNextPage && (
-        <div className="feed-content__loading">
-          <Loader2 size={16} className="animate-spin" />
-          <span>{t('media.loadingMore')}</span>
-        </div>
-      )}
+    <div className="feed-content">
+      {projects.map((project) => <ProjectCard key={project.id} project={project} />)}
+      {!searching && <ListEnd list={list} />}
     </div>
   );
 }

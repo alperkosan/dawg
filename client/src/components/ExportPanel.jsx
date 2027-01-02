@@ -15,7 +15,7 @@ import { audioExportManager, arrangementFileName, EXPORT_FORMATS as EXPORT_FORMA
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useArrangementWorkspaceStore } from '@/store/useArrangementWorkspaceStore';
 import { workspaceSignal } from '@/lib/project/workspaceLifetime';
-import { useLocale } from '@/store/useLocaleStore';
+import { translate, useLocale } from '@/store/useLocaleStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { TimeRangeSelector } from './TimeRangeSelector';
@@ -227,7 +227,7 @@ export const ExportPanel = ({ isOpen, onClose }) => {
     const handleSavePreset = useCallback(async () => {
         if (!presetName.trim()) {
             const { apiClient } = await import('@/services/api.js');
-            apiClient.showToast('Please enter a preset name', 'warning', 3000);
+            apiClient.showToast(translate('export.presetName'), 'warning', 3000);
             return;
         }
         const newPresets = {
@@ -239,13 +239,13 @@ export const ExportPanel = ({ isOpen, onClose }) => {
         setShowSavePresetDialog(false);
         setPresetName('');
         const { apiClient } = await import('@/services/api.js');
-        apiClient.showToast(`Preset "${presetName}" saved`, 'success', 2000);
+        apiClient.showToast(translate('export.presetSaved', { name: presetName }), 'success', 2000);
     }, [presetName, exportSettings, presets]);
 
     const handleDeletePreset = useCallback(async (presetName) => {
         if (presetName in DEFAULT_PRESETS) {
             const { apiClient } = await import('@/services/api.js');
-            apiClient.showToast('Cannot delete default presets', 'warning', 3000);
+            apiClient.showToast(translate('export.presetFixed'), 'warning', 3000);
             return;
         }
         const newPresets = { ...presets };
@@ -269,7 +269,7 @@ export const ExportPanel = ({ isOpen, onClose }) => {
         if (type === 'channels') {
             if (channelSet.size === 0) {
                 const { apiClient } = await import('@/services/api.js');
-                apiClient.showToast('Please select at least one channel to export', 'warning', 3000);
+                apiClient.showToast(translate('export.noChannel'), 'warning', 3000);
                 return;
             }
 

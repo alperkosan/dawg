@@ -1,8 +1,14 @@
 import { matchedEQ } from '../../../public/worklets/matched-eq.js';
+import { bandSections } from '../../../public/worklets/eq-bands.js';
 
 export class EQCalculations {
   static calculateBiquadCoefficients(type, frequency, gain, Q, sampleRate = 44100, reduction = 0) {
     return matchedEQ(type, frequency, gain, Q, sampleRate, reduction);
+  }
+
+  /** The biquads of a whole band, in order: more than one for a cut steeper than 12 dB/oct (`slope`). */
+  static bandSections(band, sampleRate = 44100, reduction = 0) {
+    return bandSections(band, sampleRate, reduction);
   }
 
   /**
@@ -53,9 +59,8 @@ export class EQCalculations {
         
         bands.forEach(band => {
             if (!band.active) return;
-            const coeffs = this.calculateBiquadCoefficients(band.type, band.frequency, band.gain, band.q, sampleRate);
-            const response = this.getFrequencyResponse(coeffs, freq, sampleRate);
-            totalMagnitudeDB += response.magnitudeDB;
+            const sections = this.bandSections(band, sampleRate);
+            for (const coeffs of sections) totalMagnitudeDB += this.getFrequencyResponse(coeffs, freq, sampleRate).magnitudeDB;
         });
         
         curve.push({ frequency: freq, magnitudeDB: totalMagnitudeDB });

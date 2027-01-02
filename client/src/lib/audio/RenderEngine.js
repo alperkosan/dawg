@@ -62,6 +62,7 @@ import { MixerInsert } from '../core/MixerInsert';
 import { roundToSample } from '@/lib/core/utils/SampleAccurateTime.js';
 import { scheduleFades } from '@/lib/audio/clipFades.js';
 import { passesEffects, playedParts } from './clipParts.js';
+import { tapChannels } from './channelTaps.js';
 
 /** Two channels, also while only a mono sound plays: a panner in the centre takes 3 dB from one channel and nothing from two. */
 const inStereo = (node) => Object.assign(node, { channelCount: 2, channelCountMode: 'explicit' });
@@ -1765,6 +1766,7 @@ export class RenderEngine {
       open = null, // channels that stay in the mixer, from `leftOpen`: what goes into each of them is a sound of its own
       take = open && [null, ...open], // the ones to give back, null: what passes them all
       counted = null, // every pattern clip of the song, in its order: their notes take their turns too, without a sound, see songOrder
+      onChannels = null, // is given every channel behind its fader too, as long as the mix: see channelTaps.js
       olderLevels = false, // mono recordings as loud as in files made before 27.12.2026, for what was balanced with those
       onProgress = null
     } = options;
@@ -2193,6 +2195,8 @@ export class RenderEngine {
       }
       finalOutput.connect(offlineContext.destination);
 
+      const channelsPlayed = onChannels && await tapChannels(offlineContext, offlineBuses, offlineContext.destination);
+
       // Give worklets a brief tick to process port.postMessage (e.g. MultiBandEQ bands)
       await new Promise(resolve => setTimeout(resolve, 25));
       const tScheduled = performance.now();
@@ -2222,6 +2226,11 @@ export class RenderEngine {
         tailMode,
         sampleRate
       });
+      if (channelsPlayed) {
+        // They are heard in front of the master, which is as much earlier as its effects are late
+        const from = leadFrames + trim - (includeMasterEffects ? routeLatency('master', mixerTrackMap, sampleRate) : 0);
+        onChannels(new Map([...await channelsPlayed()].map(([id, pair]) => [id, pair && pair.map((x) => x.subarray(from, from + finalBuffer.length))])));
+      }
       const tPost = performance.now();
 
       const renderedDurationBeats = map.beatAfter(startBeats, finalBuffer.duration) - startBeats;

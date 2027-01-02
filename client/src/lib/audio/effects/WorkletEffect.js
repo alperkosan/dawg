@@ -5,6 +5,7 @@
  */
 
 import { renderSeed } from '../offlineMix.js';
+import { effectRegistry } from '../EffectRegistry.js';
 import { BaseEffect } from './BaseEffect.js';
 import { isOffline, leaveSong, songTiming } from './songTempo.js';
 import { getCachedScratcherPlatters } from './scratcher/platterBank.js';
@@ -25,10 +26,11 @@ export class WorkletEffect extends BaseEffect {
 
     // Initialize worklet synchronously
     try {
-      // Create AudioWorkletNode (Compressor requires 2 inputs for sidechain routing!)
+      // Create AudioWorkletNode. One that can listen to another channel (sidechain) has a second input for it.
       // Always stereo, like the live nodes of EffectRegistry: a mono sound left the right side silent otherwise
+      const numberOfInputs = effectRegistry.inputsOf(this.workletName);
       const nodeOptions = {
-        numberOfInputs: this.workletName === 'compressor-processor' ? 2 : 1,
+        numberOfInputs,
         numberOfOutputs: 1,
         outputChannelCount: [2],
         channelCount: 2,
@@ -42,6 +44,8 @@ export class WorkletEffect extends BaseEffect {
       nodeOptions.processorOptions = {
         settings: listsOf(settings),
         ...(isOffline(context) && { offline: true }),
+        // Whether a key is chosen, known before the mixer's 'sidechain' message, which can come after a render started
+        ...(numberOfInputs > 1 && { keyed: Boolean(settings?.scSourceId) }),
         sync,
         ...(this.workletName === 'scratcher-processor' && getCachedScratcherPlatters(context)
           ? { platters: getCachedScratcherPlatters(context) }

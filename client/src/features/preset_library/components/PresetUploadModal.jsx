@@ -3,12 +3,17 @@
  * Upload new preset to community library
  */
 
-import { useState, useEffect } from 'react';
-import { X, Upload, Tag, Folder } from 'lucide-react';
-import { useAuthStore } from '../../../store/useAuthStore';
+import { useState } from 'react';
+import { X, Upload, Tag, Folder, Loader2 } from 'lucide-react';
+import { apiClient, failureReason } from '@/services/api.js';
+import { askMember } from '@/store/useAuthStore';
+import { useLocale } from '@/store/useLocaleStore';
 import './PresetUploadModal.css';
 
 export default function PresetUploadModal({ isOpen, onClose, initialData }) {
+    const { t } = useLocale();
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
     const [formData, setFormData] = useState({
         name: '',
         description: '',
@@ -17,65 +22,40 @@ export default function PresetUploadModal({ isOpen, onClose, initialData }) {
         genre: '',
     });
 
-    // Pre-fill form when initialData changes
-    useEffect(() => {
-        if (initialData) {
-            console.log('📝 PresetUploadModal - initialData received:', initialData);
-            // Form will be submitted with this data
-        }
-    }, [initialData]);
-
     if (!isOpen) return null;
+
+    const close = () => { if (!busy) onClose(); };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-
-        if (!formData.name.trim()) {
-            alert('Please enter a preset name');
+        if (busy || !askMember()) return;
+        const name = formData.name.trim();
+        if (!name) {
+            setError(t('presetLib.nameMissing'));
             return;
         }
-
+        setError(null);
+        setBusy(true);
         try {
-            const { apiClient } = await import('@/services/api.js');
-
-            // Get auth token
-            const { accessToken } = useAuthStore.getState();
-            if (!accessToken) {
-                apiClient.showToast('Please login to upload presets', 'warning', 3000);
-                return;
-            }
-
-            // Prepare upload data
-            const uploadData = {
-                name: formData.name.trim(),
+            await apiClient.uploadPreset({
+                name,
                 description: formData.description.trim(),
                 presetType: initialData?.presetType || 'instrument',
                 engineType: initialData?.engineType || 'zenith',
-                category: formData.category || null,
-                genre: formData.genre || null,
-                tags: formData.tags ? formData.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
+                category: formData.category || undefined,
+                genre: formData.genre || undefined,
+                tags: [...new Set(formData.tags.split(',').map((tag) => tag.trim().slice(0, 50)).filter(Boolean))].slice(0, 10),
                 presetData: initialData?.presetData || {},
-                isPublic: true
-            };
-
-            console.log('📤 Uploading preset:', uploadData);
-
-            // Upload via apiClient
-            const result = await apiClient.uploadPreset(uploadData);
-            console.log('✅ Preset uploaded:', result);
-
-            // Success toast is handled by apiClient (if returning message)
-            // or we can explicitly show it
-            if (!result.message) {
-                apiClient.showToast('Preset uploaded to community library!', 'success', 3000);
-            }
-
-            // Close modal
-            onClose();
-        } catch (error) {
-            console.error('Failed to upload preset:', error);
-            // Error toast is handled by apiClient
+                isPublic: true,
+            });
+        } catch (reason) {
+            console.error('Failed to upload preset:', reason);
+            setError(`${t('presetLib.uploadFailed')}: ${failureReason(reason)}`);
+            setBusy(false);
+            return;
         }
+        apiClient.showToast(t('presetLib.uploaded', { name }), 'success');
+        onClose();
     };
 
     const handleChange = (e) => {
@@ -87,41 +67,43 @@ export default function PresetUploadModal({ isOpen, onClose, initialData }) {
     };
 
     return (
-        <div className="preset-upload-modal-overlay" onClick={onClose}>
-            <div className="preset-upload-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="preset-upload-modal-overlay" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+            <div className="preset-upload-modal" role="dialog" aria-modal="true" aria-label={t('presetLib.uploadTitle')} aria-busy={busy}>
                 <div className="preset-upload-modal-header">
                     <h2>
                         <Upload size={20} />
-                        Upload Preset
+                        {t('presetLib.uploadTitle')}
                     </h2>
-                    <button onClick={onClose} className="preset-upload-modal-close">
+                    <button type="button" onClick={close} disabled={busy} aria-label={t('presetLib.close')} className="preset-upload-modal-close">
                         <X size={20} />
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit} className="preset-upload-modal-form">
+                <form onSubmit={handleSubmit} className="preset-upload-modal-form" noValidate>
                     <div className="preset-upload-modal-field">
-                        <label htmlFor="name">Preset Name *</label>
+                        <label htmlFor="name">{t('presetLib.name')} *</label>
                         <input
                             type="text"
                             id="name"
                             name="name"
                             value={formData.name}
                             onChange={handleChange}
-                            required
-                            placeholder="e.g. Dark Bass"
+                            maxLength={255}
+                            autoFocus
+                            placeholder={t('presetLib.nameHint')}
                         />
                     </div>
 
                     <div className="preset-upload-modal-field">
-                        <label htmlFor="description">Description</label>
+                        <label htmlFor="description">{t('presetLib.description')}</label>
                         <textarea
                             id="description"
                             name="description"
                             value={formData.description}
                             onChange={handleChange}
                             rows={3}
-                            placeholder="Describe your preset..."
+                            maxLength={2000}
+                            placeholder={t('presetLib.descriptionHint')}
                         />
                     </div>
 
@@ -129,7 +111,7 @@ export default function PresetUploadModal({ isOpen, onClose, initialData }) {
                         <div className="preset-upload-modal-field">
                             <label htmlFor="category">
                                 <Folder size={14} />
-                                Category
+                                {t('presetLib.category')}
                             </label>
                             <select
                                 id="category"
@@ -137,7 +119,7 @@ export default function PresetUploadModal({ isOpen, onClose, initialData }) {
                                 value={formData.category}
                                 onChange={handleChange}
                             >
-                                <option value="">Select category</option>
+                                <option value="">{t('presetLib.none')}</option>
                                 {initialData?.presetType === 'effect' ? (
                                     <>
                                         <option value="dynamics">Dynamics</option>
@@ -161,14 +143,14 @@ export default function PresetUploadModal({ isOpen, onClose, initialData }) {
                         </div>
 
                         <div className="preset-upload-modal-field">
-                            <label htmlFor="genre">Genre (Optional)</label>
+                            <label htmlFor="genre">{t('presetLib.genre')}</label>
                             <select
                                 id="genre"
                                 name="genre"
                                 value={formData.genre}
                                 onChange={handleChange}
                             >
-                                <option value="">Select genre</option>
+                                <option value="">{t('presetLib.none')}</option>
                                 <option value="edm">EDM / Techno</option>
                                 <option value="hiphop">Hip-Hop / Trap</option>
                                 <option value="ambient">Ambient / Cinematic</option>
@@ -182,7 +164,7 @@ export default function PresetUploadModal({ isOpen, onClose, initialData }) {
                     <div className="preset-upload-modal-field">
                         <label htmlFor="tags">
                             <Tag size={14} />
-                            Tags
+                            {t('presetLib.tags')}
                         </label>
                         <input
                             type="text"
@@ -190,17 +172,19 @@ export default function PresetUploadModal({ isOpen, onClose, initialData }) {
                             name="tags"
                             value={formData.tags}
                             onChange={handleChange}
-                            placeholder="dark, aggressive, edm (comma separated)"
+                            maxLength={500}
+                            placeholder={t('presetLib.tagsHint')}
                         />
                     </div>
 
+                    {error && <p className="preset-upload-modal-error" role="alert">{error}</p>}
                     <div className="preset-upload-modal-actions">
-                        <button type="button" onClick={onClose} className="preset-upload-modal-cancel">
-                            Cancel
+                        <button type="button" onClick={close} disabled={busy} className="preset-upload-modal-cancel">
+                            {t('presetLib.cancel')}
                         </button>
-                        <button type="submit" className="preset-upload-modal-submit">
-                            <Upload size={16} />
-                            Upload Preset
+                        <button type="submit" disabled={busy} className="preset-upload-modal-submit">
+                            {busy ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                            {t(busy ? 'presetLib.uploading' : 'presetLib.upload')}
                         </button>
                     </div>
                 </form>

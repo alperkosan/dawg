@@ -6,9 +6,11 @@ import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { getDatabase } from './database.js';
 import { logger } from '../utils/logger.js';
+import { ConflictError } from '../utils/errors.js';
 import type { User } from '../types/index.js';
 
 const SALT_ROUNDS = 12;
+export const SESSION_DAYS = 7;
 
 /**
  * Hash password
@@ -47,13 +49,20 @@ export async function createUser(data: {
   const userCountResult = await db.query('SELECT COUNT(*) as count FROM users');
   const isFirstUser = parseInt(userCountResult.rows[0].count) === 0;
 
+  // Two people asked for the same name at the same moment
+  const taken = (error: { code?: string; constraint?: string }) => {
+    if (error.code !== '23505') throw error;
+    throw error.constraint?.includes('email')
+      ? new ConflictError('Email already registered', 'EMAIL_TAKEN')
+      : new ConflictError('Username already taken', 'USERNAME_TAKEN');
+  };
   const result = await db.query<User>(
     `INSERT INTO users (email, username, password_hash, display_name)
      VALUES ($1, $2, $3, $4)
      RETURNING id, email, username, display_name, avatar_url, bio, is_verified, 
                is_active, created_at, updated_at, last_login, settings`,
     [data.email, data.username, passwordHash, data.displayName || data.username]
-  );
+  ).catch(taken);
 
   const user = result.rows[0];
 
@@ -77,7 +86,8 @@ export async function createUser(data: {
 }
 
 /**
- * Find user by email (with password hash for login)
+ * Find user by email (with password hash for login). Capitals do not matter, as in every mailbox;
+ * where two older accounts differ only by them, the exact one comes first.
  */
 export async function findUserByEmail(email: string, includePassword: boolean = false): Promise<(User & { password_hash?: string }) | null> {
   const db = getDatabase();
@@ -86,24 +96,8 @@ export async function findUserByEmail(email: string, includePassword: boolean = 
     `SELECT id, email, username, display_name, avatar_url, bio, is_verified,
             is_active, ${passwordField} created_at, updated_at, last_login, settings
      FROM users
-     WHERE email = $1`,
+     WHERE LOWER(email) = LOWER($1) ORDER BY (email = $1) DESC LIMIT 1`,
     [email]
-  );
-
-  return result.rows[0] || null;
-}
-
-/**
- * Find user by username
- */
-export async function findUserByUsername(username: string): Promise<User | null> {
-  const db = getDatabase();
-  const result = await db.query<User>(
-    `SELECT id, email, username, display_name, avatar_url, bio, is_verified,
-            is_active, password_hash, created_at, updated_at, last_login, settings
-     FROM users
-     WHERE username = $1`,
-    [username]
   );
 
   return result.rows[0] || null;
@@ -126,20 +120,20 @@ export async function findUserById(id: string): Promise<User | null> {
 }
 
 /**
- * Create session (refresh token)
+ * Create session (refresh token). Sweeps out those of the member that are over.
  */
 export async function createSession(data: {
   userId: string;
   refreshToken: string;
   deviceInfo?: Record<string, any>;
   ipAddress?: string;
-  expiresAt: Date;
 }): Promise<void> {
   const db = getDatabase();
+  await db.query('DELETE FROM sessions WHERE user_id = $1 AND expires_at < NOW()', [data.userId]);
   await db.query(
     `INSERT INTO sessions (user_id, refresh_token, device_info, ip_address, expires_at)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [data.userId, data.refreshToken, data.deviceInfo || {}, data.ipAddress, data.expiresAt]
+     VALUES ($1, $2, $3, $4, NOW() + make_interval(days => $5))`,
+    [data.userId, data.refreshToken, data.deviceInfo || {}, data.ipAddress, SESSION_DAYS]
   );
 }
 
@@ -171,43 +165,24 @@ export async function findSessionByToken(refreshToken: string): Promise<{
 }
 
 /**
- * Update session last used
+ * The cookie of a renewed session stays good for a moment: the answer that carried the new one may
+ * have been lost with a page that was closed, and another tab may have asked at the same time.
  */
-export async function updateSessionLastUsed(sessionId: string): Promise<void> {
-  const db = getDatabase();
-  await db.query(
-    `UPDATE sessions SET last_used_at = NOW() WHERE id = $1`,
+export async function retireSession(sessionId: string): Promise<void> {
+  await getDatabase().query(
+    `UPDATE sessions SET last_used_at = NOW(), expires_at = LEAST(expires_at, NOW() + INTERVAL '30 seconds') WHERE id = $1`,
     [sessionId]
   );
 }
 
-/**
- * Delete session
- */
-export async function deleteSession(refreshToken: string): Promise<void> {
-  const db = getDatabase();
-  await db.query(
-    `DELETE FROM sessions WHERE refresh_token = $1`,
+/** Signs out: this session and the ones it has just replaced. */
+export async function endSession(refreshToken: string): Promise<void> {
+  await getDatabase().query(
+    `DELETE FROM sessions s USING sessions mine
+     WHERE mine.refresh_token = $1 AND s.user_id = mine.user_id
+       AND (s.id = mine.id OR s.expires_at < NOW() + INTERVAL '1 minute')`,
     [refreshToken]
   );
-}
-
-/**
- * Delete all user sessions
- */
-export async function deleteAllUserSessions(userId: string, excludeSessionId?: string): Promise<void> {
-  const db = getDatabase();
-  if (excludeSessionId) {
-    await db.query(
-      `DELETE FROM sessions WHERE user_id = $1 AND id != $2`,
-      [userId, excludeSessionId]
-    );
-  } else {
-    await db.query(
-      `DELETE FROM sessions WHERE user_id = $1`,
-      [userId]
-    );
-  }
 }
 
 /**
@@ -227,7 +202,7 @@ export async function updateUserLastLogin(userId: string): Promise<void> {
 export async function emailExists(email: string): Promise<boolean> {
   const db = getDatabase();
   const result = await db.query(
-    `SELECT 1 FROM users WHERE email = $1`,
+    `SELECT 1 FROM users WHERE LOWER(email) = LOWER($1)`,
     [email]
   );
   return result.rows.length > 0;
@@ -239,7 +214,7 @@ export async function emailExists(email: string): Promise<boolean> {
 export async function usernameExists(username: string): Promise<boolean> {
   const db = getDatabase();
   const result = await db.query(
-    `SELECT 1 FROM users WHERE username = $1`,
+    `SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)`,
     [username]
   );
   return result.rows.length > 0;

@@ -60,18 +60,22 @@ export async function interactionRoutes(server: FastifyInstance) {
   const username = async (request: FastifyRequest) =>
     (await findUserById(request.user.userId))?.username || request.user.username;
 
-  // Like / unlike
+  // Like / unlike. `liked` says what is wanted; without it this is a switch, which goes the wrong way
+  // when the screen was not up to date (another tab, a second click). The same for `following` below.
   server.post('/projects/:projectId/like', signedIn, async (request) => {
     const { projectId } = ProjectParams.parse(request.params);
+    const { liked: wanted } = z.object({ liked: z.boolean().optional() }).parse(request.body ?? {});
     const { userId } = request.user;
     const db = getDatabase();
     const project = await getVisibleProject(projectId, userId);
 
-    const removed = await db.query('DELETE FROM project_likes WHERE project_id = $1 AND user_id = $2', [projectId, userId]);
-    const liked = removed.rowCount === 0;
+    const removed = wanted
+      ? 0
+      : (await db.query('DELETE FROM project_likes WHERE project_id = $1 AND user_id = $2', [projectId, userId])).rowCount;
+    const liked = wanted ?? removed === 0;
     if (liked) {
-      await db.query('INSERT INTO project_likes (project_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [projectId, userId]);
-      if (project.user_id !== userId) {
+      const added = await db.query('INSERT INTO project_likes (project_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [projectId, userId]);
+      if (added.rowCount && project.user_id !== userId) {
         await createNotificationOnce(
           db,
           {
@@ -274,13 +278,16 @@ export async function interactionRoutes(server: FastifyInstance) {
   // Follow / unfollow
   server.post('/users/:userId/follow', signedIn, async (request) => {
     const { userId: targetId } = z.object({ userId: Id }).parse(request.params);
+    const { following: wanted } = z.object({ following: z.boolean().optional() }).parse(request.body ?? {});
     const { userId } = request.user;
     const db = getDatabase();
     if (targetId === userId) throw new BadRequestError('Cannot follow yourself');
     if (!(await findUserById(targetId))) throw new NotFoundError('User not found');
 
-    const removed = await db.query('DELETE FROM user_follows WHERE follower_id = $1 AND following_id = $2', [userId, targetId]);
-    const following = removed.rowCount === 0;
+    const removed = wanted
+      ? 0
+      : (await db.query('DELETE FROM user_follows WHERE follower_id = $1 AND following_id = $2', [userId, targetId])).rowCount;
+    const following = wanted ?? removed === 0;
     if (following) {
       await db.query('INSERT INTO user_follows (follower_id, following_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, targetId]);
       await createNotificationOnce(

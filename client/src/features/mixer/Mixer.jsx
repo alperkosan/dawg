@@ -665,7 +665,7 @@ const Mixer = ({ isVisible = true }) => {
             <span><kbd>{t('mixer.shiftDrag')}</kbd> {t('mixer.fine')}</span>
           </div>
           <div className="mixer-2__footer-stats">
-            {chosen.size > 0 && <span className="mixer-2__footer-chosen">{t('mixer.chosen', { count: chosen.size })} <kbd>Esc</kbd></span>}
+            {chosen.size > 0 && <span className="mixer-2__footer-chosen">{t('mixer.chosenCount', { count: chosen.size })} <kbd>Esc</kbd></span>}
             <span>{visibleRegularTracks.length}/{regularTracks.length} {t('mixer.channels')}</span>
             {busTracks.length > 0 && <span>{busTracks.length} bus</span>}
           </div>

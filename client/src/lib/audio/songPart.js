@@ -25,6 +25,17 @@ export function songSeconds({ patterns, activePatternId, arrangementClips = [], 
   return tempoMapOf(automationPlan(arrangementClips, arrangementTracks), bpm).secondsBetween(0, Math.max(0, ...clips.map((clip) => startOf(clip) + lengthOf(clip))));
 }
 
+/**
+ * Where the bars of this stretch lie, for measuring it: { bpm, start } as in `lib/listening/grid.js`. In a song that moves its tempo
+ * it is right for these bars only.
+ */
+export function gridOf({ arrangementClips = [], arrangementTracks = [] }, bpm, bar = 1, bars = 1) {
+  const map = tempoMapOf(automationPlan(arrangementClips, arrangementTracks), bpm);
+  if (!map.moves) return { bpm, start: 0 };
+  const from = map.secondsBetween(0, (bar - 1) * 4), long = map.secondsBetween((bar - 1) * 4, (bar - 1 + bars) * 4) / bars;
+  return { bpm: 240 / long, start: from - (bar - 1) * long };
+}
+
 /** The open pattern of a project that has nothing arranged yet, as a song of its own. */
 export function openPatternAsClip({ patterns, activePatternId }) {
   const pattern = patterns[activePatternId];
@@ -63,8 +74,10 @@ export async function renderPart(clips, song, [from, to]) {
   const played = between(clips, begin, end), length = Math.max(1, Math.round((to - from) * sampleRate));
   if (!played.length) return new AudioBuffer({ numberOfChannels: 2, length, sampleRate });
 
+  const skip = Math.round(from * sampleRate) - Math.round(map.secondsBetween(0, begin) * sampleRate);
   const { audioBuffer } = await getRenderEngine().renderClipsToAudio(played, {
     ...song,
+    onChannels: song.onChannels && ((channels) => song.onChannels(new Map([...channels].map(([id, pair]) => [id, pair && pair.map((x) => x.slice(skip, skip + length))])))),
     // The notes before it are counted, so that drums and synths are at the take they have in the song
     counted: song.counted.flatMap((clip) => [...between([clip], 0, begin).map((early) => ({ ...early, id: `${clip.id}<` })), ...between([clip], begin, end)]),
     brief: true, // it has a run-in of its own
@@ -72,11 +85,11 @@ export async function renderPart(clips, song, [from, to]) {
     rangeStartBeats: begin,
     rangeEndBeats: end,
   });
-  return slice(audioBuffer, Math.round(from * sampleRate) - Math.round(map.secondsBetween(0, begin) * sampleRate), length);
+  return slice(audioBuffer, skip, length);
 }
 
 // What these do follows from the sound that arrives. Others look at notes, at other channels or at the time of the song
-const BY_SOUND = new Set(['MultiBandEQ', 'Imager', 'Limiter', 'Maximizer', 'Clipper', 'Compressor', 'Saturator', 'BassEnhancer808', 'DeEsser', 'OTT']);
+const BY_SOUND = new Set(['MultiBandEQ', 'Imager', 'Limiter', 'Maximizer', 'Clipper', 'Compressor', 'Saturator', 'BassEnhancer808', 'DeEsser', 'OTT', 'Spectrum', 'Spectrogram', 'Loudness', 'StereoField', 'Scope']);
 /** Can this chain be tried on a recording of what arrives at it? */
 export const worksBySound = (effects) => effects.every((fx) => fx.bypass || (BY_SOUND.has(fx.type) && !fx.settings?.scSourceId));
 

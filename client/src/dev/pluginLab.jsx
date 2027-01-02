@@ -23,8 +23,8 @@ const type = query.get('fx') || 'Compressor';
 const definition = pluginRegistry[type];
 const settings = { ...definition.defaultSettings, ...JSON.parse(query.get('set') || '{}') };
 
-/** Two seconds at 120 BPM: kick, snare, hats, bass, a wide chord. */
-function loop(ctx) {
+/** Two seconds at 120 BPM: kick, snare, hats, bass, a wide chord. `only: 'kick'` for the kick alone. */
+function loop(ctx, only) {
   const sr = ctx.sampleRate;
   const buffer = ctx.createBuffer(2, sr * 2, sr);
   const [L, R] = [buffer.getChannelData(0), buffer.getChannelData(1)];
@@ -39,6 +39,7 @@ function loop(ctx) {
     const hat = noise() * Math.exp(-(t % 0.25) * 60) * 0.12;
     const bass = Math.sin(2 * Math.PI * 55 * t) * 0.16 * Math.min(1, beat * 12);
     const chord = (d) => [220, 277.18, 329.63].reduce((s, f) => s + Math.sin(2 * Math.PI * f * d * t), 0) * 0.05;
+    if (only === 'kick') { L[i] = R[i] = kick; continue; }
     L[i] = kick + snare + hat * 1.3 + bass + chord(1);
     R[i] = kick + snare + hat * 0.6 + bass + chord(1.003);
   }
@@ -53,13 +54,23 @@ async function start() {
   source.loop = true;
   const out = ctx.createGain();
   out.gain.value = query.get('sound') ? 0.8 : 0;
-  source.connect(node).connect(out).connect(ctx.destination);
+  // What goes into the plugin, for windows that show the sound before it
+  const before = ctx.createGain();
+  node.inputNode = before;
+  source.connect(before).connect(node).connect(out).connect(ctx.destination);
   source.start();
+  // The channel "Kick" plays the kick alone, silently, for windows that compare with another channel
+  const kick = ctx.createBufferSource();
+  kick.buffer = loop(ctx, 'kick');
+  kick.loop = true;
+  const kickOut = ctx.createGain();
+  kick.connect(kickOut);
+  kick.start();
   addEventListener('pointerdown', () => ctx.resume());
 
   const track = { id: 'lab', name: 'Nylon Guitar', type: 'track', insertEffects: [{ id: 'fx', type, settings, bypass: false }] };
   const others = ['Kick', 'Vocal'].map((name) => ({ id: name, name, type: 'track', insertEffects: [] }));
-  AudioEngineGlobal.set({ audioContext: ctx, mixerInserts: new Map([['lab', { effects: new Map([['fx', { id: 'fx', type, node }]]) }]]) });
+  AudioEngineGlobal.set({ audioContext: ctx, mixerInserts: new Map([['lab', { effects: new Map([['fx', { id: 'fx', type, node }]]) }], ['Kick', { output: kickOut, effects: new Map() }]]) });
   useMixerStore.setState({ mixerTracks: [track, ...others] });
   usePlaybackStore.setState({ isPlaying: true });
   useMixerStore.subscribe((s) => {

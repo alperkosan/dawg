@@ -805,6 +805,18 @@
   color: var(--zenith-text-secondary, #9a958d);
 }
 
+.admin-modal__error {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--zenith-error);
+}
+
+.admin-panel__button:disabled,
+.admin-panel__action-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .admin-modal__actions {
   display: flex;
   justify-content: flex-end;

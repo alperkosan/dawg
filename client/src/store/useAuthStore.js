@@ -8,16 +8,15 @@ import { persist } from 'zustand/middleware';
 
 export const useAuthStore = create(
   persist(
-    (set, get) => ({
+    (set) => ({
       // User state
       user: null,
       accessToken: null,
       isAuthenticated: false,
       isGuest: true,
 
-      // Loading states
-      isLoading: false,
-      error: null,
+      // The sign-in window of the page that is open (NavigationHeader shows it)
+      signInOpen: false,
 
       // Actions
       setUser: (user, accessToken) => {
@@ -26,7 +25,6 @@ export const useAuthStore = create(
           accessToken,
           isAuthenticated: !!user,
           isGuest: !user,
-          error: null,
         });
       },
 
@@ -36,21 +34,10 @@ export const useAuthStore = create(
           accessToken: null,
           isAuthenticated: false,
           isGuest: true,
-          error: null,
         });
       },
 
-      setLoading: (isLoading) => {
-        set({ isLoading });
-      },
-
-      setError: (error) => {
-        set({ error });
-      },
-
-      clearError: () => {
-        set({ error: null });
-      },
+      setSignInOpen: (signInOpen) => set({ signInOpen }),
 
       logout: () => {
         set({
@@ -58,7 +45,6 @@ export const useAuthStore = create(
           accessToken: null,
           isAuthenticated: false,
           isGuest: true,
-          error: null,
         });
         // Clear localStorage
         localStorage.removeItem('dawg-auth-storage');
@@ -76,3 +62,9 @@ export const useAuthStore = create(
   )
 );
 
+/** For what only members can do: true for a member, and a visitor gets the sign-in window. */
+export function askMember() {
+  const { user, setSignInOpen } = useAuthStore.getState();
+  if (!user) setSignInOpen(true);
+  return Boolean(user);
+}

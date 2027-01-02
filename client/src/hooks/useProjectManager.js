@@ -4,12 +4,14 @@ import { useAuthStore } from '../store/useAuthStore';
 import { usePlaybackStore } from '../store/usePlaybackStore';
 import { useToast } from '../providers/ToastProvider';
 import { projectService } from '../services/projectService';
+import { failureReason, MAX_PROJECT_SIZE } from '../services/api.js';
+import { formatBytes, fullness } from '../lib/utils/formatBytes';
 import { createPreviewUpdater } from '../lib/project/previewUpdater';
 import { createChangeTracker, projectFingerprint } from '../lib/project/changeTracker';
 import { soundsUnderWay, storeClipSounds } from '@/lib/project/clipSounds';
 import { enqueueSave, savesDone, setUnsavedWork } from '../lib/project/pendingSaves';
 import { ProjectSerializer } from '../lib/project/ProjectSerializer';
-import { translate, useLocale } from '../store/useLocaleStore';
+import { translate, useLocale, useLocaleStore } from '../store/useLocaleStore';
 import { protectCurrentProject, useSessions } from '../features/sessions/useSessions';
 import { NEW_PROJECT } from './useOpenStudio';
 
@@ -84,6 +86,7 @@ export function useProjectManager(engineStatus) {
     const leaveAnswerRef = useRef(null); // whoever waits for the user's answer
     const givenUpRef = useRef(null); // the session whose unsaved changes the user leaves behind
     const lossToldRef = useRef(null); // the session whose lost project the user already knows about
+    const sizeToldRef = useRef(null); // the session whose user knows that the project is nearly full
     const trackerRef = useRef(null);
     trackerRef.current ||= createChangeTracker(() => `${titleRef.current}\n${projectFingerprint()}`);
     const tracker = trackerRef.current;
@@ -122,6 +125,7 @@ export function useProjectManager(engineStatus) {
     });
 
     const nameProject = useCallback((id, title) => {
+        deletedRef.current.delete(id); // taken back from the trash, and open again
         projectIdRef.current = id;
         titleRef.current = title || 'Untitled Project';
         setCurrentProjectId(id);
@@ -293,8 +297,7 @@ export function useProjectManager(engineStatus) {
     const handleDeleteProject = useCallback(async (projectId) => {
         // In the save queue: a save under way lands first, a later one sees it is gone
         await enqueueSave(async () => {
-            // The studio says it in the user's language
-            await projectService.deleteProject(projectId, { quietSuccess: true });
+            await projectService.deleteProject(projectId);
             deletedRef.current.add(projectId);
         });
         if (projectIdRef.current !== projectId) return;
@@ -318,7 +321,7 @@ export function useProjectManager(engineStatus) {
             const newProject = await projectService.createProject({
                 title: 'Untitled Project',
                 ...template,
-            });
+            }, { suppressToasts: true });
 
             if (!newProject || !newProject.id) {
                 throw new Error('Failed to create project: No project ID returned');
@@ -328,10 +331,21 @@ export function useProjectManager(engineStatus) {
             await handleProjectSelect(newProject.id, { settled: true });
         } catch (error) {
             console.error('❌ Failed to create new project:', error);
+            showToast(`${translate('project.createFailed')}: ${failureReason(error)}`, 'error', 6000);
             givenUpRef.current = null;
             setIsLoadingProject(false);
         }
-    }, [handleProjectSelect, saveBeforeReplacing]);
+    }, [handleProjectSelect, saveBeforeReplacing, showToast]);
+
+    /** Said once while a project is open, before it grows too large to be saved at all. */
+    const warnOfSize = useCallback((session, bytes) => {
+        if (!bytes || fullness(bytes, MAX_PROJECT_SIZE) === 'roomy' || sizeToldRef.current === session) return;
+        sizeToldRef.current = session;
+        const { locale } = useLocaleStore.getState();
+        showToast(translate('project.nearlyFull', {
+            size: formatBytes(bytes, locale), limit: formatBytes(MAX_PROJECT_SIZE, locale),
+        }), 'warning', 12000);
+    }, [showToast]);
 
     const saveChangesRef = useRef(null);
     /** Sounds that only this browser has become files; then the project is told where they are. */
@@ -379,9 +393,9 @@ export function useProjectManager(engineStatus) {
                 if (revision.conflict || deletedRef.current.has(projectId)) return;
                 let project;
                 if (projectId) {
-                    project = (await projectService.saveProject(projectId, projectData, { suppressToasts }, revision.version))?.project;
+                    project = (await projectService.saveProject(projectId, projectData, { suppressToasts: true }, revision.version))?.project;
                 } else {
-                    project = await projectService.createProject(projectData);
+                    project = await projectService.createProject(projectData, { suppressToasts: true });
                     projectId = project.id;
                     if (stillOpen()) {
                         projectIdRef.current = projectId;
@@ -390,8 +404,9 @@ export function useProjectManager(engineStatus) {
                     }
                 }
                 if (Number.isInteger(project?.version)) revision.version = project.version;
-                if (!isAutoSave) showToast('Project saved successfully', 'success');
+                if (!isAutoSave) showToast(translate('project.saved'), 'success');
                 if (!stillOpen()) return;
+                warnOfSize(session, project?.dataBytes);
 
                 tracker.markSaved(session, contents);
                 setSaveStatus(tracker.changed() ? 'unsaved' : 'saved');
@@ -415,12 +430,12 @@ export function useProjectManager(engineStatus) {
                     }
                     return;
                 }
-                if (!isAutoSave) showToast(`Failed to save project: ${error.message}`, 'error');
+                if (!suppressToasts) showToast(`${translate('project.saveFailed')}: ${failureReason(error)}`, 'error', 8000);
             } finally {
                 savesUnderWayRef.current--;
             }
         });
-    }, [showToast, tracker, keepClipSounds]);
+    }, [showToast, tracker, keepClipSounds, warnOfSize]);
 
     const handleSave = useCallback(async () => {
         if (roomId) return useSessions.getState().saveDraft();

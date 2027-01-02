@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import { flushSync } from 'react-dom';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ToastContainer } from '../components/common/Toast';
+import { setToastHandler } from '../services/api.js';
 
 const ToastContext = createContext(null);
+const MOST_SHOWN = 4;
 
 export const useToast = () => {
     const context = useContext(ToastContext);
@@ -14,49 +15,23 @@ export const useToast = () => {
 
 export const ToastProvider = ({ children }) => {
     const [toasts, setToasts] = useState([]);
-    const [toastKey, setToastKey] = useState(0);
 
-    const showToast = useCallback((message, type = 'info', duration = 4000) => {
-        const id = Date.now() + Math.random();
-        const toast = { id, message, type, duration };
-        // Serialize to ensure clean object
-        const serializedToast = JSON.parse(JSON.stringify(toast));
-
-        // Defer flushSync to avoid lifecycle conflicts
-        queueMicrotask(() => {
-            try {
-                flushSync(() => {
-                    setToasts(prev => [...prev, serializedToast]);
-                    setToastKey(prev => prev + 1);
-                });
-            } catch (error) {
-                // Fallback if flushSync fails
-                setToasts(prev => [...prev, serializedToast]);
-                setToastKey(prev => prev + 1);
-            }
-        });
-
-        // Auto-remove
-        setTimeout(() => {
-            setToasts(prev => prev.filter(t => t.id !== id));
-        }, duration);
+    /** @param {{ label: string, onClick: Function }} [action] A button in the message, such as Undo */
+    const showToast = useCallback((message, type = 'info', duration = 4000, action) => {
+        const toast = { id: crypto.randomUUID(), message, type, duration, action };
+        // What is on screen already starts anew instead of standing there twice
+        setToasts((shown) => [...shown.filter((t) => t.message !== message || t.type !== type), toast].slice(-MOST_SHOWN));
     }, []);
 
-    const removeToast = useCallback((id) => {
-        setToasts(prev => prev.filter(toast => toast.id !== id));
-    }, []);
+    const removeToast = useCallback((id) => setToasts((shown) => shown.filter((toast) => toast.id !== id)), []);
 
-    // Sync with API service for global error handling
-    useEffect(() => {
-        import('../services/api.js').then(({ setToastHandler }) => {
-            setToastHandler(showToast);
-        });
-    }, [showToast]);
+    useEffect(() => setToastHandler(showToast), [showToast]);
 
+    const value = useMemo(() => ({ showToast, removeToast }), [showToast, removeToast]);
     return (
-        <ToastContext.Provider value={{ showToast, removeToast }}>
+        <ToastContext.Provider value={value}>
             {children}
-            <ToastContainer toasts={toasts} onRemove={removeToast} key={toastKey} />
+            <ToastContainer toasts={toasts} onRemove={removeToast} />
         </ToastContext.Provider>
     );
 };

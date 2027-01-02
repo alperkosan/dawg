@@ -2,10 +2,14 @@
  * Interactions View - User's likes, comments, shares, and remixes
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Heart, Users, MessageCircle, Share2, GitBranch, ListMusic, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Heart, Users, MessageCircle, Share2, GitBranch, ListMusic, AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { usePagedList } from '@/hooks/usePagedList';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useLocale } from '@/store/useLocaleStore';
+import ListEnd from '../ListEnd';
+import MembersOnly from '../MembersOnly';
 import ProjectCard from '../Feed/ProjectCard';
 import ProjectCardSkeleton from '../Feed/ProjectCardSkeleton';
 import './InteractionsView.css';
@@ -31,91 +35,10 @@ const API_KIND = {
 export default function InteractionsView() {
   const { t } = useLocale();
   const [activeTab, setActiveTab] = useState(TABS.LIKES);
-  const [projects, setProjects] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [hasNextPage, setHasNextPage] = useState(false);
-  const [isFetchingNextPage, setIsFetchingNextPage] = useState(false);
-
-  const latestRequest = useRef(0);
-
-  const loadInteractions = useCallback(async (tab, page = 1, append = false) => {
-    const request = ++latestRequest.current;
-    try {
-      if (page === 1) {
-        setIsLoading(true);
-        setError(null);
-      } else {
-        setIsFetchingNextPage(true);
-      }
-
-      const response = await apiClient.getInteractions(API_KIND[tab], { page, limit: 20 });
-      if (request !== latestRequest.current) return; // another tab was opened meanwhile
-      const list = response.projects || [];
-
-      if (append) {
-        setProjects((prev) => [...prev, ...list]);
-      } else {
-        setProjects(list);
-      }
-
-      setHasNextPage(Boolean(response.pagination?.hasMore));
-      setCurrentPage(page);
-    } catch (err) {
-      if (request !== latestRequest.current) return;
-      setError(err);
-      setTimeout(() => {
-        apiClient.showToast(t('media.interactionsError'), 'error');
-      }, 0);
-    } finally {
-      if (request === latestRequest.current) {
-        setIsLoading(false);
-        setIsFetchingNextPage(false);
-      }
-    }
-  }, [t]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-    setProjects([]);
-    loadInteractions(activeTab, 1, false);
-  }, [activeTab, loadInteractions]);
-
-  const handleLoadMore = useCallback(() => {
-    if (!isFetchingNextPage && hasNextPage) {
-      loadInteractions(activeTab, currentPage + 1, true);
-    }
-  }, [activeTab, currentPage, hasNextPage, isFetchingNextPage, loadInteractions]);
-
-  const scrollContainerRef = useRef(null);
-  const observerRef = useRef(null);
-
-  useEffect(() => {
-    if (!hasNextPage || isFetchingNextPage) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) {
-          handleLoadMore();
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    observerRef.current = observer;
-
-    const lastCard = scrollContainerRef.current?.lastElementChild;
-    if (lastCard) {
-      observer.observe(lastCard);
-    }
-
-    return () => {
-      if (observerRef.current) {
-        observerRef.current.disconnect();
-      }
-    };
-  }, [hasNextPage, isFetchingNextPage, handleLoadMore, projects.length]);
+  const member = useAuthStore((s) => s.user?.id);
+  const fetchPage = useMemo(() => (member ? (page, limit) => apiClient.getInteractions(API_KIND[activeTab], { page, limit }) : null), [activeTab, member]);
+  const list = usePagedList(fetchPage, 'projects');
+  const { items: projects, loading, error } = list;
 
   const getTabIcon = (tab) => {
     switch (tab) {
@@ -177,21 +100,21 @@ export default function InteractionsView() {
 
       {/* Content */}
       <div className="interactions-view__scroll">
-        <div className="interactions-view__content" ref={scrollContainerRef}>
-          {error ? (
-            <div className="interactions-view__state">
+        <div className="interactions-view__content">
+          {!member ? <MembersOnly /> : error ? (
+            <div className="interactions-view__state" role="alert">
               <AlertCircle size={26} className="interactions-view__icon--error" />
-              <p>{t('media.interactionsError')}</p>
+              <p>{t('media.interactionsError')}: {error}</p>
               <button
                 type="button"
-                onClick={() => loadInteractions(activeTab, 1, false)}
+                onClick={list.reload}
                 className="interactions-view__retry-btn"
               >
                 <RefreshCw size={14} />
                 <span>{t('media.retry')}</span>
               </button>
             </div>
-          ) : isLoading && projects.length === 0 ? (
+          ) : loading && projects.length === 0 ? (
             <div className="interactions-view__list">
               {Array.from({ length: 4 }).map((_, i) => (
                 <ProjectCardSkeleton key={i} />
@@ -207,12 +130,7 @@ export default function InteractionsView() {
               {projects.map((project) => (
                 <ProjectCard key={project.id} project={project} />
               ))}
-              {isFetchingNextPage && (
-                <div className="interactions-view__loading-more">
-                  <Loader2 size={16} className="animate-spin" />
-                  <span>{t('media.loadingMore')}</span>
-                </div>
-              )}
+              <ListEnd list={list} />
             </div>
           )}
         </div>

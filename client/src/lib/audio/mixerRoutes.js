@@ -21,12 +21,18 @@ export function mutedOnTheWay(tracks, muted, id) {
   return null;
 }
 
-/** Would the sound of `from` come back to it if it also went to `to`? Such a circle falls silent or feeds back. */
+/** The channels with an effect that listens to this one: a sidechain is a way for sound too. */
+const listenersTo = (tracks, id) => tracks.filter((track) => track.id !== id && (track.insertEffects || []).some((fx) => fx.settings?.scSourceId === id)).map((track) => track.id);
+
+/** Would the sound of `from` come back to it if it also went to `to`, as a sound or as a key? Such a circle falls silent or feeds back. */
 export function wouldLoop(tracks, from, to) {
   const byId = new Map(tracks.map((track) => [track.id, track])), onward = new Set([to]);
-  for (const id of onward) for (const next of busesFedBy(byId.get(id))) onward.add(next);
+  for (const id of onward) for (const next of [...busesFedBy(byId.get(id)), ...listenersTo(tracks, id)]) onward.add(next);
   return onward.has(from);
 }
+
+/** The channels an effect on `trackId` can listen to, and the one it listens to already. */
+export const keySources = (tracks, trackId, chosen = null) => tracks.filter(({ id, type }) => id !== trackId && type !== 'master' && (id === chosen || !wouldLoop(tracks, id, trackId)));
 
 /**
  * Who sounds while channels are soloed: they, everything they play into, and everything that plays into them. That is
