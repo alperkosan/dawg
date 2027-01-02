@@ -59,7 +59,7 @@ export function paintMap(ctx, view, sound, against = null, { pixels = 2, top = n
     const i = c * rows + r, loud = clamp((mine[i] - most + RANGE) / RANGE, 0, 1);
     let colour = HEATS[Math.round(loud * 255)];
     if (against) {
-      const heard = clamp((Math.max(mine[i], other[i]) - most + RANGE - 8) / 24, 0, 1), off = mine[i] - other[i], amount = clamp((Math.abs(off) - 3) / 15, 0, 1) * heard;
+      const heard = clamp((Math.max(mine[i], other[i]) - most + RANGE - 8) / 24, 0, 1), off = mine[i] - other[i], amount = clamp((Math.abs(off) - 5) / 13, 0, 1) * heard;
       const grey = 30 + 50 * clamp((other[i] - most + RANGE) / RANGE, 0, 1);
       colour = (off > 0 ? MORE : LESS).map((v) => grey + (v - grey) * amount);
     }

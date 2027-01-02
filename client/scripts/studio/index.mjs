@@ -72,10 +72,10 @@ function rangeOf(usual) { if (!flags.range) return usual; const [low, high] = fl
 /** Renders a project, all of it or some bars, and writes what came out. */
 async function renderProject(studio, file, [bar, bars] = [1, null], out = null) {
   const project = JSON.parse(fs.readFileSync(file, 'utf8')), { bpm, seconds, channels } = await studio.open(project.project_data || project);
-  const grid = { bpm, start: 0 }, count = bars ?? barsIn(grid, seconds), part = bars ? [secondOf(grid, bar), secondOf(grid, bar + count) + 0.25] : null;
+  const count = bars ?? barsIn({ bpm, start: 0 }, seconds), grid = await studio.gridFor(bar, count), part = bars ? [secondOf(grid, bar), secondOf(grid, bar + count) + 0.25] : null;
   // All channels of a whole song would not fit into memory
   const { mix, channels: sounds } = await studio.render(part, count * STEPS * stepSeconds(grid) < 75), names = new Map(channels.map((c) => [c.id, c]));
-  const made = { bpm, start: part ? -part[0] : 0, bar, bars: count, seconds, channels: [...sounds.keys()].map((id) => ({ ...names.get(id), id, name: names.get(id)?.name || id })) };
+  const made = { bpm: grid.bpm, start: grid.start - (part ? part[0] : 0), bar, bars: count, seconds, channels: [...sounds.keys()].map((id) => ({ ...names.get(id), id, name: names.get(id)?.name || id })) };
   if (out) {
     writeSound(path.join(out, 'mix.wav'), mix);
     made.channels.forEach((c, i) => { c.file = `${String(i + 1).padStart(2, '0')}-${c.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || c.id}.wav`; writeSound(path.join(out, c.file), sounds.get(c.id)); });

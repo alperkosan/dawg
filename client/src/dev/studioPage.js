@@ -12,11 +12,13 @@ import { exportManager } from '@/lib/audio/AudioExportManager';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
-import { songSeconds } from '@/lib/audio/songPart';
+import { gridOf, songSeconds } from '@/lib/audio/songPart';
 import { paintMap } from '@/lib/listening/paint';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let engine = null;
+
+const gridFor = (bar, bars) => gridOf(useArrangementStore.getState(), usePlaybackStore.getState().bpm, bar, bars);
 
 async function open(project) {
   if (!engine) {
@@ -62,4 +64,4 @@ async function paint(pictures, width, height) {
   return canvas.toDataURL('image/png');
 }
 
-const studio = window.studio = { open, render, paint, sounds: [] };
+const studio = window.studio = { gridFor, open, render, paint, sounds: [] };

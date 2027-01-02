@@ -86,6 +86,7 @@ export async function openStudio() {
     return {
       said, blocked, close,
       open: (project) => evaluate(`return studio.open(await (await fetch('${give(Buffer.from(JSON.stringify(project)))}')).json())`),
+      gridFor: (bar, bars) => evaluate(`return studio.gridFor(${bar}, ${bars})`),
       async render(part, withChannels) {
         const { rate, channels } = await evaluate(`return studio.render(${JSON.stringify(part)}, ${Boolean(withChannels)})`), sounds = [];
         for (let i = 0; i <= channels.length; i++) sounds.push({ rate, channels: [await numbers(`studio.sounds[${i}][0]`), await numbers(`studio.sounds[${i}][1]`)] });

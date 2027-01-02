@@ -25,6 +25,17 @@ export function songSeconds({ patterns, activePatternId, arrangementClips = [], 
   return tempoMapOf(automationPlan(arrangementClips, arrangementTracks), bpm).secondsBetween(0, Math.max(0, ...clips.map((clip) => startOf(clip) + lengthOf(clip))));
 }
 
+/**
+ * Where the bars of this stretch lie, for measuring it: { bpm, start } as in `lib/listening/grid.js`. In a song that moves its tempo
+ * it is right for these bars only.
+ */
+export function gridOf({ arrangementClips = [], arrangementTracks = [] }, bpm, bar = 1, bars = 1) {
+  const map = tempoMapOf(automationPlan(arrangementClips, arrangementTracks), bpm);
+  if (!map.moves) return { bpm, start: 0 };
+  const from = map.secondsBetween(0, (bar - 1) * 4), long = map.secondsBetween((bar - 1) * 4, (bar - 1 + bars) * 4) / bars;
+  return { bpm: 240 / long, start: from - (bar - 1) * long };
+}
+
 /** The open pattern of a project that has nothing arranged yet, as a song of its own. */
 export function openPatternAsClip({ patterns, activePatternId }) {
   const pattern = patterns[activePatternId];
