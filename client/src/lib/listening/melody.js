@@ -211,7 +211,9 @@ function repeats(level, { from, to }, dip) {
  *   after the other; `sung` is where the voice was, between the keys
  */
 export function findNotes({ step, pitch, level, pulse }, { detail = 0.5 } = {}) {
-  const shortest = Math.round((0.1 - 0.06 * detail) / step), price = 16 / 4 ** detail, dip = 10 - 6 * detail;
+  // Untrained voices, low ones above all, slide into a note, sink at its end and falter within it. No single moment tells
+  // that from a note that is meant; a price this high does for most, and who sings fast asks for more detail
+  const shortest = Math.round((0.1 - 0.06 * detail) / step), price = 22 / 4 ** detail, dip = 11 - 6 * detail;
   let notes = voiced(pitch).flatMap((part) => {
     const rests = restsOf(pitch, part, price);
     for (let i = 0; i < rests.length && rests.length > 1; i++) { // too short to be meant: the way into a note, or out of one

@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { findNotes, trackPitch } from '@/lib/listening/melody';
 
 const RATE = 44100;
-/** A voice with overtones. `sung`: [begins, lasts, note, { from, shake, stray }], sliding in from `from`, trembling by `shake` and slowly straying by `stray` semitones */
+/** A voice with overtones. `sung`: [begins, lasts, note, { from, slow, fall, shake, stray }], sliding in from `from` within about `slow` seconds, sinking by `fall` at the end, trembling by `shake` and slowly straying by `stray` semitones */
 function voice(sung, { off = 0, sink = 0, noise = 0.001 } = {}) {
   const x = new Float32Array(Math.round((Math.max(...sung.map(([a, d]) => a + d)) + 0.3) * RATE));
   let seed = 7, phase = 0;
   const random = () => { seed = (seed * 16807) % 2147483647; return seed / 1073741823.5 - 1; };
-  for (const [begins, lasts, note, { from = 0, shake = 0, stray = 0 } = {}] of sung) {
+  for (const [begins, lasts, note, { from = 0, slow = 0.022, fall = 0, shake = 0, stray = 0 } = {}] of sung) {
     for (let i = 0; i < lasts * RATE; i++) {
-      const t = i / RATE, p = note + off + sink * (begins + t) + from * Math.exp(-t / 0.022) + shake * Math.sin(2 * Math.PI * 5.5 * t) * Math.min(1, 4 * t) + stray * Math.sin(2 * Math.PI * 1.2 * t);
+      const t = i / RATE, p = note + off + sink * (begins + t) + from * Math.exp(-t / slow) - fall * Math.max(0, 1 - (lasts - t) / 0.2) + shake * Math.sin(2 * Math.PI * 5.5 * t) * Math.min(1, 4 * t) + stray * Math.sin(2 * Math.PI * 1.2 * t);
       phase += (2 * Math.PI * 440 * 2 ** ((p - 69) / 12)) / RATE;
       const loud = Math.min(1, t / 0.03, (lasts - t) / 0.03);
       for (let h = 1; h < 8; h++) x[Math.round(begins * RATE) + i] += (0.12 * loud * Math.sin(h * phase)) / h ** 1.2;
@@ -60,6 +60,10 @@ describe('a melody from a voice', () => {
     const x = voice([[0.2, 1.2, 57], [1.6, 0.5, 60]]);
     for (let i = 0; i < 1.5 * RATE; i++) { const t = i / RATE - 0.2; x[i] *= t > 0.5 && (t * 1000) % 200 < 40 ? 0 : Math.exp(-3 * Math.max(0, t)); }
     expect(notes(x).map((n) => n.pitch)).toEqual([57, 60]);
+  });
+  it('takes a long low note that is reached slowly and sinks at its end for one note', () => {
+    const untrained = { from: -2, slow: 0.1, fall: 1.6 };
+    expect(notes(voice([[0.2, 0.9, 45, untrained], [1.3, 0.9, 50, untrained], [2.4, 0.9, 47, untrained]])).map((n) => n.pitch)).toEqual([45, 50, 47]);
   });
   it('gives a note between two keys to the song, but leaves a clear one that is strange to it', () => {
     const song = (odd) => [60, 62, 64, 65, 67, odd, 64, 62, 60, 67, 60].map((n, i) => [0.2 + 0.5 * i, 0.4, n]);
