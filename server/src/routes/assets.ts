@@ -21,6 +21,7 @@ const uploadRequestSchema = z.object({
   }),
   folderPath: z.string().default('/'),
   parentFolderId: z.string().uuid().optional().nullable(), // ✅ FIX: Allow null values
+  sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(), // lets the client see that it has sent this very file before
 });
 
 const listAssetsSchema = z.object({
@@ -107,7 +108,8 @@ export async function assetsRoutes(fastify: FastifyInstance) {
         body.size,
         body.mimeType,
         body.folderPath,
-        body.parentFolderId || undefined
+        body.parentFolderId || undefined,
+        body.sha256 ? { sha256: body.sha256 } : {}
       );
       return reply.send({ ...uploadRequest, chunkSize: CHUNK_SIZE });
     }

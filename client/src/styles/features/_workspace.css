@@ -190,6 +190,8 @@
   color: var(--zenith-text-primary);
 }
 
+.file-browser__action-btn:disabled { opacity: 0.5; cursor: default; }
+
 .file-browser__action-btn--upload:hover {
   border-color: var(--zenith-accent-hot);
   color: var(--zenith-accent-hot);
@@ -252,35 +254,6 @@
   color: var(--zenith-text-primary);
 }
 
-.file-browser__quota-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 2px;
-}
-
-.file-browser__quota-text {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--zenith-text-tertiary);
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.file-browser__quota-bar {
-  flex: 1;
-  height: 2px;
-  background-color: var(--zenith-border-subtle);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.file-browser__quota-fill {
-  height: 100%;
-  background-color: var(--zenith-accent-hot);
-  transition: width 0.3s ease-out;
-}
-
 .file-browser__tree-container {
   flex-grow: 1;
   overflow-y: auto;
@@ -309,109 +282,147 @@
   border-radius: var(--zenith-radius-sm, 2px);
 }
 
-/* Upload Progress Indicator */
-.file-browser__upload-progress {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: var(--zenith-bg-primary);
-  border-top: 1px solid var(--zenith-border-strong);
-  padding: 10px;
-  z-index: 100;
-  max-height: 200px;
-  overflow-y: auto;
-  box-shadow: var(--zenith-shadow-lg);
-}
-
-.file-browser__upload-progress-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--zenith-text-secondary);
-  margin-bottom: 8px;
-}
-
-.file-browser__upload-progress-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.file-browser__upload-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--zenith-bg-secondary);
-  border-radius: var(--zenith-radius-sm, 2px);
-  border: 1px solid var(--zenith-border-subtle);
-  transition: border-color 120ms ease;
-}
-
-.file-browser__upload-item--uploading {
-  border-color: var(--zenith-accent-hot);
-}
-
-.file-browser__upload-item--success {
-  border-color: var(--zenith-success);
-}
-
-.file-browser__upload-item--error {
-  border-color: var(--zenith-error);
-}
-
-.file-browser__upload-item-icon {
+/* Uploads: under way, or with something to say. Between the sounds and the preview, so they cover neither. */
+.file-browser__uploads {
   flex-shrink: 0;
+  max-height: 45%;
+  overflow-y: auto;
+  border-top: 1px solid var(--zenith-border-strong);
+}
+
+.upload-card {
+  padding: 9px 12px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--zenith-text-secondary);
+  background: var(--zenith-bg-primary);
+}
+
+.upload-card + .upload-card { border-top: 1px solid var(--zenith-border-medium); }
+.upload-card--problem { box-shadow: inset 2px 0 0 var(--zenith-error); }
+
+.upload-card header {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-}
-
-.file-browser__upload-item--uploading .file-browser__upload-item-icon {
-  color: var(--zenith-accent-hot);
-}
-
-.file-browser__upload-item--success .file-browser__upload-item-icon {
-  color: var(--zenith-success);
-}
-
-.file-browser__upload-item--error .file-browser__upload-item-icon {
-  color: var(--zenith-error);
-}
-
-.file-browser__upload-item-content {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.file-browser__upload-item-name {
-  font-size: 13px;
-  font-weight: 500;
+  justify-content: space-between;
+  gap: 8px;
   color: var(--zenith-text-primary);
-  white-space: nowrap;
+}
+
+.upload-card p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.upload-card--problem > p:first-child { margin: 0; color: var(--zenith-text-primary); }
+.upload-card .upload-card__numbers { font-family: var(--font-mono); font-size: 11px; }
+
+.upload-card__close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--zenith-text-tertiary);
+  cursor: pointer;
+}
+
+.upload-card__close:hover { color: var(--zenith-text-primary); }
+
+.upload-card__bar {
+  height: 4px;
+  margin-top: 5px;
   overflow: hidden;
+  border-radius: 2px;
+  background: var(--zenith-border-medium);
+}
+
+.upload-card__bar span {
+  display: block;
+  height: 100%;
+  background: var(--zenith-accent-hot);
+  transition: width 200ms linear;
+}
+
+.upload-card__bar--waiting span {
+  width: 35%;
+  animation: upload-card-waiting 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes upload-card-waiting {
+  from { transform: translateX(0); }
+  to { transform: translateX(186%); }
+}
+
+.upload-card__failed {
+  max-height: 130px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.upload-card__failed li + li { margin-top: 6px; }
+.upload-card__failed b { display: block; font-weight: 600; color: var(--zenith-text-primary); }
+
+.upload-card__failed span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.file-browser__upload-item-progress {
-  width: 100%;
-  height: 2px;
-  background: var(--zenith-border-subtle);
-  overflow: hidden;
+.upload-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
 }
 
-.file-browser__upload-item-progress-bar {
-  height: 100%;
+.upload-card__actions button,
+.file-browser__problem button {
+  padding: 4px 10px;
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: var(--zenith-radius-sm, 2px);
+  background: transparent;
+  color: var(--zenith-text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.upload-card__actions button:hover,
+.file-browser__problem button:hover { background: var(--zenith-bg-tertiary); }
+
+.upload-card__actions .upload-card__main {
+  border-color: var(--zenith-accent-cool);
+  background: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
+}
+
+.upload-card__actions .upload-card__main:hover {
+  border-color: var(--zenith-accent-hot);
   background: var(--zenith-accent-hot);
-  transition: width 0.25s ease;
+  color: var(--zenith-on-accent-hot);
+}
+
+.file-browser__problem {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--zenith-border-medium);
+  border-left: 2px solid var(--zenith-error);
+  border-radius: var(--zenith-radius-sm, 2px);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--zenith-text-primary);
+}
+
+.file-browser__problem p { margin: 0 0 7px; }
+
+.file-browser__note {
+  margin: 0;
+  padding: 10px 8px;
+  font-size: 12px;
+  color: var(--zenith-text-tertiary);
 }
 
 .spinning {
@@ -549,17 +560,24 @@
   border-right-color: var(--zenith-accent-hot);
 }
 
-.file-browser__drop-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 100;
-  background-color: var(--zenith-overlay-heavy);
-  border: 1px dashed var(--zenith-accent-hot);
-  border-radius: 0;
+/* Below the tree, not over it: the folders in it can take the drop too */
+.file-browser__drop-hint {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  flex-shrink: 0;
+  gap: 3px;
+  padding: 11px 12px;
+  border: 1px dashed var(--zenith-accent-hot);
+  background: var(--zenith-bg-primary);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--zenith-text-secondary);
   pointer-events: none;
+}
+
+.file-browser__drop-hint strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--zenith-text-primary);
 }
 

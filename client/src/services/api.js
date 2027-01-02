@@ -383,89 +383,70 @@ class ApiClient {
     });
   }
 
-  // Assets endpoints
+  // The member's own sounds. The library says itself what went wrong, where the sounds are
+  async _assets(path, method = 'GET', body, options) {
+    return this.request(`/assets${path}`, {
+      method, suppressToasts: true, timeoutMs: 30_000, ...(body && { body: JSON.stringify(body) }), ...options,
+    });
+  }
+
   async getStorageQuota() {
-    return this.request('/assets/quota', {
-      method: 'GET',
-    });
+    return this._assets('/quota');
   }
 
+  /** One page; `total` in the answer is how many there are. */
   async listAssets(params = {}) {
-    const queryString = new URLSearchParams(params).toString();
-    return this.request(`/assets?${queryString}`, {
-      method: 'GET',
-    });
+    return this._assets(`?${new URLSearchParams(params)}`);
   }
 
-  // The library reports on uploads itself, file by file
   async requestUpload(fileData) {
-    return this.request('/assets/upload/request', {
-      method: 'POST',
-      suppressToasts: true,
-      body: JSON.stringify(fileData),
-    });
+    return this._assets('/upload/request', 'POST', fileData);
   }
 
   async completeUpload(assetId) {
-    return this.request(`/assets/upload/complete/${assetId}`, {
-      method: 'POST',
-      suppressToasts: true,
-    });
+    return this._assets(`/upload/complete/${assetId}`, 'POST', undefined, { timeoutMs: 60_000 });
   }
 
   /** Takes back an upload that broke off. */
   async cancelUpload(assetId) {
-    return this.request(`/assets/${assetId}`, {
-      method: 'DELETE',
-      suppressToasts: true,
-    });
+    return this._assets(`/${assetId}`, 'DELETE');
   }
 
-  /** The member's projects that use a sound. */
-  async getAssetUsage(assetId) {
-    return this.request(`/assets/${assetId}/usage`, {
-      method: 'GET',
-    });
+  /**
+   * What would go with these sounds and folders.
+   * @returns {Promise<{ sounds: number, bytes: number, projects: { id: string, title: string, inTrash: boolean }[] }>}
+   */
+  async getAssetsUsage(ids) {
+    return this._assets('/usage', 'POST', { ids });
   }
 
-  async deleteAsset(assetId) {
-    return this.request(`/assets/${assetId}`, {
-      method: 'DELETE',
-    });
+  /**
+   * Many sounds and folders in one request, folders with everything in them.
+   * @returns {Promise<{ done: string[], failed: { id: string, code: string }[], quota: object }>}
+   */
+  async deleteAssets(ids) {
+    return this._assets('/delete', 'POST', { ids });
+  }
+
+  /** @param {string|null} parentFolderId null: out of every folder */
+  async moveAssets(ids, parentFolderId) {
+    return this._assets('/move', 'POST', { ids, parentFolderId });
   }
 
   async renameAsset(assetId, newName) {
-    return this.request(`/assets/${assetId}/rename`, {
-      method: 'PATCH',
-      body: JSON.stringify({ newName }),
-    });
-  }
-
-  async moveAsset(assetId, folderPath, parentFolderId) {
-    return this.request(`/assets/${assetId}/move`, {
-      method: 'PATCH',
-      body: JSON.stringify({ folderPath, parentFolderId }),
-    });
+    return this._assets(`/${assetId}/rename`, 'PATCH', { newName });
   }
 
   async createFolder(name, parentFolderId) {
-    return this.request('/assets/folders', {
-      method: 'POST',
-      body: JSON.stringify({ name, parentFolderId }),
-    });
+    return this._assets('/folders', 'POST', { name, parentFolderId });
   }
 
-  async listFolders(parentFolderId) {
-    const queryString = parentFolderId ? `?parentFolderId=${parentFolderId}` : '';
-    return this.request(`/assets/folders${queryString}`, {
-      method: 'GET',
-    });
-  }
-
-  async deleteFolder(folderId) {
-    return this.request(`/assets/folders/${folderId}`, {
-      method: 'DELETE',
-    });
+  /**
+   * The folders of a pack, such as ['Drums', 'Kicks']. Those that are there already are used.
+   * @returns {Promise<{ ids: string[] }>} the last folder of each path
+   */
+  async ensureFolders(paths, parentFolderId) {
+    return this._assets('/folders/paths', 'POST', { paths, parentFolderId });
   }
 
   // System Assets (DAWG Library) - passive background discovery should not spam error toasts when offline

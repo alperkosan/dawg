@@ -19,6 +19,7 @@ export default function ConfirmationModal({
   busy = false,
   busyText, // what is happening while busy: "Deleting 12 projects…"
   error, // why the last try failed; the dialog stays for another one
+  canConfirm = true, // false while the message is still waiting for what there is to know
 }) {
   const titleId = useId();
   const cancelRef = useRef(null);
@@ -88,7 +89,7 @@ export default function ConfirmationModal({
           <button
             ref={confirmRef}
             type="button"
-            disabled={busy}
+            disabled={busy || !canConfirm}
             className={`confirmation-modal__button confirmation-modal__button--confirm confirmation-modal__button--${variant}`}
             onClick={onConfirm}
           >

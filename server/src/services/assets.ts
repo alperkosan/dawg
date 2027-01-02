@@ -203,7 +203,8 @@ export const assetsService = {
     size: number,
     mimeType: string,
     folderPath: string = '/',
-    parentFolderId?: string
+    parentFolderId?: string,
+    metadata: Record<string, unknown> = {}
   ): Promise<{ assetId: string; uploadId: string; storageKey: string }> {
     const fileExtension = soundExtension(filename);
     if (!fileExtension) throw new BadRequestError('This is not a sound file');
@@ -231,9 +232,9 @@ export const assetsService = {
       await db.query(
         `INSERT INTO user_assets
          (id, user_id, filename, original_filename, file_size, mime_type,
-          storage_key, storage_url, folder_path, parent_folder_id, processing_status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'uploading')`,
-        [assetId, userId, filename, filename, size, mimeType, storageKey, storageUrl, folderPath, parentFolderId ?? null]
+          storage_key, storage_url, folder_path, parent_folder_id, metadata, processing_status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'uploading')`,
+        [assetId, userId, filename, filename, size, mimeType, storageKey, storageUrl, folderPath, parentFolderId ?? null, metadata]
       );
     });
 

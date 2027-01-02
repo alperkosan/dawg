@@ -83,7 +83,7 @@ export function FileBrowserPreview({ fileNode }) {
             )}
           </button>
         </>
-      ) : <p className="sound-preview__hint">{t('library.pickFile')}</p>}
+      ) : <p className="sound-preview__hint">{t('browser.pickHint')}</p>}
       <div className="sound-preview__foot">
         <button type="button" className="sound-preview__toggle" disabled={!isActive && !file}
           title={t(isActive ? 'browser.stop' : 'browser.listen')} aria-label={t(isActive ? 'browser.stop' : 'browser.listen')}

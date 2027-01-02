@@ -193,6 +193,16 @@ describe.runIf(local(api) && local(process.env.DATABASE_URL))('many sounds of a 
     }
   });
 
+  it('are known again by what is in them', async () => {
+    const sha256 = 'a1'.repeat(32);
+    const request = { filename: 'O\u0308zel.wav', size: 64, mimeType: 'audio/wav' };
+    const { assetId } = (await call(member, 'POST', '/assets/upload/request', { ...request, sha256 })).data;
+    await call(member, 'PUT', `/assets/upload/${assetId}/chunks/0`, wav());
+    await call(member, 'POST', `/assets/upload/complete/${assetId}`);
+    expect(await list()).toMatchObject([{ id: assetId, filename: '\u00d6zel.wav', file_size: 64, metadata: { sha256 } }]);
+    expect((await call(member, 'POST', '/assets/upload/request', { ...request, sha256: 'not a hash' })).status).toBe(400);
+  });
+
   it('say that the room is used up in a way the client can tell apart', async () => {
     const answer = await ask('a.wav', 200 * MB);
     for (let i = 0; i < 4; i++) await ask(`${i}.wav`, 200 * MB);
