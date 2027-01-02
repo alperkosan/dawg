@@ -2195,7 +2195,7 @@ export class RenderEngine {
       }
       finalOutput.connect(offlineContext.destination);
 
-      const channelsPlayed = onChannels && await tapChannels(offlineContext, offlineBuses);
+      const channelsPlayed = onChannels && await tapChannels(offlineContext, offlineBuses, offlineContext.destination);
 
       // Give worklets a brief tick to process port.postMessage (e.g. MultiBandEQ bands)
       await new Promise(resolve => setTimeout(resolve, 25));
