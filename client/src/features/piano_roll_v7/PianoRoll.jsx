@@ -39,13 +39,17 @@ import { ghostChannels, repeatsOf } from './utils/ghostNotes';
 import { useLocale } from '@/store/useLocaleStore';
 import { useRollTouch } from './hooks/useRollTouch';
 import { useCompactStudio } from '@/hooks/useCompactStudio';
-import { Plus } from 'lucide-react';
+import { Mic, Plus } from 'lucide-react';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { getScaleSystem } from '@/lib/music/ScaleSystem';
+import { patternSteps } from '@/lib/automation/automationValues';
 import EventBus from '@/lib/core/EventBus.js';
 import { getPreviewManager } from '@/lib/audio/preview';
 import { PANEL_IDS } from '@/config/constants';
 import { useMidiRecording } from './hooks/useMidiRecording';
+import { HumLayer } from './hum/HumLayer';
+import { HumStrip } from './hum/HumStrip';
+import { useHum } from './hum/useHum';
 import { useTypedNotes } from '@/hooks/useTypedNotes';
 import { MIDIRecorder } from '@/lib/midi/MIDIRecorder';
 import { CountInOverlay } from '@/components/midi/CountInOverlay';
@@ -1393,14 +1397,15 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         setActiveTool(tool);
     }, []);
 
-    const handleFitToNotes = useCallback(() => {
+    /** @param [shown] other notes than the ones of the roll */
+    const handleFitToNotes = useCallback((shown) => {
         const currentEngine = engineRef.current;
         if (!currentEngine?.viewport || !currentEngine?.dimensions) return;
         const gridW = Math.max(200, (currentEngine.viewport.width || 800) - KEYBOARD_WIDTH);
         const gridH = Math.max(160, (currentEngine.viewport.height || 400) - RULER_HEIGHT);
         const baseStepW = currentEngine.dimensions.baseStepWidth || 20;
         const baseKeyH = currentEngine.dimensions.baseKeyHeight || 20;
-        const currentNotes = noteInteractions.notes || [];
+        const currentNotes = Array.isArray(shown) ? shown : noteInteractions.notes || [];
 
         if (currentNotes.length === 0) {
             const c4Y = (127 - homePitch) * baseKeyH - gridH / 2;
@@ -1449,6 +1454,33 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         });
         savePianoRollPrefs({ zoomX: nextZoomX, zoomY: nextZoomY });
     }, [noteInteractions.notes, homePitch, requestViewportUpdate]);
+
+    // From the voice to notes (hum/)
+    const hasPitch = Boolean(currentInstrument) && !pads && !currentInstrument.slices?.length;
+    const rollKey = scaleHighlightEnabled ? scaleSystem.getScale() : null;
+    const hum = useHum({
+        instrumentId: currentInstrument?.id, patternId: activePatternId, bpm, rollKey,
+        startStep: Math.floor((restingStep || 0) / 16) * 16,
+        written: (rollNotes || []).map((note) => note.pitch),
+        onDraft: (draft) => draft.length && handleFitToNotes(draft),
+        onTake: (taken) => {
+            const added = taken.map((note, i) => ({ ...note, id: `hum_${Date.now().toString(36)}_${i}`, time: note.startTime, visualLength: note.length, muted: false }));
+            noteInteractions.addNotes(added);
+            handleToolChange('select');
+            noteInteractions.selectNote(added.map((note) => note.id));
+        }
+    });
+    const hasBeat = Object.values(patternData || {}).some((list) => list?.length);
+    // The roll follows the voice: a page on when it reaches the end, up or down when it leaves the keys on screen
+    const showVoice = useCallback((step, pitch) => {
+        const { viewport, dimensions } = engineRef.current || {};
+        if (!viewport?.width || !dimensions?.stepWidth) return;
+        const wide = viewport.width - KEYBOARD_WIDTH, tall = viewport.height - RULER_HEIGHT, x = step * dimensions.stepWidth, moved = {};
+        if (x < viewport.scrollX || x > viewport.scrollX + wide * 0.96) moved.scrollX = Math.max(0, x - wide * 0.06);
+        const y = pitch === null ? null : (127.5 - pitch) * dimensions.keyHeight;
+        if (y !== null && (y < viewport.scrollY + 20 || y > viewport.scrollY + tall - 20)) moved.scrollY = Math.max(0, y - tall / 2);
+        if (Object.keys(moved).length) requestViewportUpdate({ ...moved, smooth: false });
+    }, [requestViewportUpdate]);
 
     // Auto-center vertical view on notes (or C4) when switching instrument
     const lastCenteredInstRef = useRef(null);
@@ -1816,6 +1848,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     usePlaybackStore.setState({ keyboardPianoMode: true });
                     handleToolChange('select');
                 }}
+                onHum={currentInstrument ? hum.open : null}
+                humRefused={hasPitch ? null : t('pr.hum.noKeys')}
                 onQuantizeSelected={noteActions.onQuantize}
                 onHumanizeSelected={noteActions.onHumanize}
                 onGlueSelected={noteInteractions.glueSelection}
@@ -1840,6 +1874,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 title={timelineTexts.keyCorner}
             />
             </div>
+            {hum.phase !== 'closed' && <HumStrip hum={hum} rollKey={rollKey} hasBeat={hasBeat} patternEnd={hasBeat ? patternSteps(openPattern) : Infinity} />}
             <div className="prv5-stage">
             <div
                 ref={containerRef}
@@ -1917,6 +1952,12 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 <canvas ref={gridCanvasRef} className="prv5-canvas prv5-canvas-grid" />
                 <canvas ref={notesCanvasRef} className="prv5-canvas prv5-canvas-notes" />
                 <canvas ref={playheadCanvasRef} className="prv5-canvas prv5-canvas-playhead" />
+                {hum.phase !== 'closed' && <HumLayer hum={hum} viewport={engine.viewport} dimensions={engine.dimensions} color={noteColor} onPlace={showVoice} />}
+                {hum.phase === 'closed' && hasPitch && !notes.length && !isRecording && !isCountingIn && (
+                    <button type="button" className="prv7-hum-invite" onMouseDown={(e) => e.stopPropagation()} onClick={hum.open}>
+                        <Mic size={14} />{t('pr.hum.invite')}
+                    </button>
+                )}
 
                 {markers.filter((m) => m.id === editedMarker?.id).map((marker) => (
                     <MarkerEditor

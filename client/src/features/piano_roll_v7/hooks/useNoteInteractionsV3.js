@@ -3306,6 +3306,7 @@ export function useNoteInteractionsV3({
         resetNoteLengthIntent,
 
         // Operations
+        addNotes: addNotesToPattern,
         updateNote,
         deleteNotes,
         cutNotes,

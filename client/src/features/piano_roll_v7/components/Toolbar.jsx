@@ -18,6 +18,8 @@ import {
   Layers,
   ChevronDown,
   Circle,
+  Keyboard,
+  Mic,
   Eye,
   EyeOff,
   Undo2,
@@ -110,13 +112,15 @@ function Toolbar({
   onScaleHighlightToggle = null,
   isRecording = false,
   onRecordToggle = null,
+  onHum = null,
+  humRefused = null,
   onQuantizeSelected = null,
   onHumanizeSelected = null,
   onGlueSelected = null,
   onToggleShortcuts = null,
 }) {
   const { t } = useLocale();
-  const [openMenu, setOpenMenu] = useState(null); // 'instrument' | 'transform' | 'scale' | 'piano' | null
+  const [openMenu, setOpenMenu] = useState(null); // 'instrument' | 'transform' | 'scale' | 'piano' | 'record' | null
   const toolbarRef = useRef(null);
 
   useEffect(() => {
@@ -627,6 +631,25 @@ function Toolbar({
               className={isRecording ? 'prv7-record-pulse' : ''}
             />
           </button>
+        )}
+        {onHum && (
+          <div className="prv7-popover-anchor">
+            <button type="button" className={`tb-btn prv7-record-more ${openMenu === 'record' ? 'is-open' : ''}`} disabled={isRecording}
+              aria-haspopup="menu" aria-expanded={openMenu === 'record'} aria-label={t('pr.recordWays')} title={t('pr.recordWays')}
+              onClick={() => setOpenMenu(openMenu === 'record' ? null : 'record')}>
+              <ChevronDown size={11} className="prv7-chevron" />
+            </button>
+            {openMenu === 'record' && (
+              <div className="prv7-popover prv7-record-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); onRecordToggle?.(); }}>
+                  <Keyboard size={16} /><span>{t('pr.recordKeys')}</span><small>{t('pr.recordKeysDesc')}</small>
+                </button>
+                <button type="button" role="menuitem" disabled={Boolean(humRefused)} onClick={() => { setOpenMenu(null); onHum(); }}>
+                  <Mic size={16} /><span>{t('pr.hum.title')}</span><small>{humRefused || t('pr.hum.desc')}</small>
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Shortcuts Help */}
