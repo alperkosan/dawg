@@ -5,6 +5,7 @@
 
 import { inRackOrder } from '@/lib/utils/channelOrder';
 import { savedRackLevel } from '@/lib/audio/rackLevel';
+import { savedCycles } from '@/lib/audio/rowCycles';
 import { savedOwnSwing, savedSwing } from '@/lib/audio/swing';
 import { reportMissingSounds } from './missingSounds.js';
 import { assetKey, openingSong } from '@/features/opening/openingSong';
@@ -932,6 +933,7 @@ export class ProjectSerializer {
           quantization: pattern.settings?.quantization || '16n',
           loop: patternLoop(pattern) || undefined, // what is repeated of it, in steps
           swing: savedSwing(pattern.settings?.swing),
+          cycles: savedCycles(pattern.settings?.cycles),
           markers: savedMarkers(pattern)
         },
         automation: Object.keys(automation).length > 0 ? automation : undefined // Only include if there's automation
@@ -1306,6 +1308,7 @@ export class ProjectSerializer {
               quantization: pattern.settings?.quantization || '16n',
               loop: patternLoop(pattern) || undefined,
               swing: savedSwing(pattern.settings?.swing),
+          cycles: savedCycles(pattern.settings?.cycles),
               markers: savedMarkers(pattern)
             }
           };
@@ -1340,6 +1343,7 @@ export class ProjectSerializer {
                   quantization: pattern.settings?.quantization || currentPattern.settings?.quantization || '16n',
                   loop: patternLoop(pattern) || undefined,
                   swing: savedSwing(pattern.settings?.swing),
+          cycles: savedCycles(pattern.settings?.cycles),
                   markers: savedMarkers(pattern)
                 }
               }

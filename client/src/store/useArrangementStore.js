@@ -2,6 +2,7 @@
 // ✅ UNIFIED ARRANGEMENT STORE
 // NativeAudioEngine entegrasyonu için modernize edildi.
 // Phase 1: Store Consolidation - Merged useArrangementV2Store functionality
+import { savedCycles } from '@/lib/audio/rowCycles';
 import { savedSwing, swingOf } from '@/lib/audio/swing';
 import { joinPlan, joinRow, sourceAt } from '@/lib/utils/joinClips';
 import { patternSteps } from '@/lib/automation/automationValues';
@@ -1586,6 +1587,15 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     if (!pattern) return;
     const { swing: _before, ...settings } = pattern.settings || {}, swing = savedSwing({ ...swingOf(pattern), ...change });
     if (swing) settings.swing = swing;
+    set({ patterns: { ...get().patterns, [patternId]: { ...pattern, settings } } });
+  },
+
+  /** The rows that repeat after a length of their own, see lib/audio/rowCycles. */
+  setPatternCycles: (patternId, all) => {
+    const pattern = get().patterns[patternId];
+    if (!pattern) return;
+    const { cycles: _before, ...settings } = pattern.settings || {}, cycles = savedCycles(all);
+    if (cycles) settings.cycles = cycles;
     set({ patterns: { ...get().patterns, [patternId]: { ...pattern, settings } } });
   },
 

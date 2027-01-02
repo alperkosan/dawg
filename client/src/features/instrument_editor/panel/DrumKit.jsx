@@ -6,6 +6,11 @@ import { FIRST_PAD, FULL_DECAY, PAD_COUNT, padAt } from '@/lib/audio/instruments
 import { keyName } from '@/lib/audio/instruments/sample/slices';
 import { getPreviewManager } from '@/lib/audio/preview';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
+import { CYCLES, cycleOf } from '@/lib/audio/rowCycles';
+import { patternSteps } from '@/lib/automation/automationValues';
+import commandManager from '@/lib/commands/CommandManager';
+import { SetCycleCommand } from '@/lib/commands/SetCycleCommand';
+import { useArrangementStore } from '@/store/useArrangementStore';
 import { channelOfPad, withChannel } from '@/lib/audio/padRoutes';
 import { freeTrack } from '@/services/drumKits';
 import { mixerStep } from '@/store/mixerHistory';
@@ -151,6 +156,14 @@ export function DrumKit({ p, played, onPlay, onStop }) {
     p.set('pads', withChannel(p.v.pads, pad.note, id));
     if (id) useMixerStore.getState().setActiveChannelId(id); // its effects are what comes next
   };
+  // Belongs to the open pattern, like the notes: not to the sound
+  const patternId = useArrangementStore((state) => state.activePatternId), cycle = useArrangementStore((state) => cycleOf(state.patterns[state.activePatternId], p.id, pad?.note)) ?? '';
+  const period = useArrangementStore((state) => patternSteps(state.patterns[state.activePatternId]));
+  const lengths = [{ value: '', label: 'The pattern' }, ...CYCLES.filter((steps) => steps < period || steps === cycle).map((steps) => ({ value: steps, label: `${steps} steps` }))];
+  const repeat = (steps) => {
+    const command = new SetCycleCommand(patternId, [p.id], steps || null, pad.note);
+    if (command.changes) commandManager.execute(command);
+  };
   const choose = (sound) => {
     const { kit, ...drum } = DRUM_SOUNDS.find((x) => x.sound === sound) || {}; // eslint-disable-line no-unused-vars
     const others = p.v.pads.filter((x) => x.note !== selected);
@@ -167,7 +180,9 @@ export function DrumKit({ p, played, onPlay, onStop }) {
       <Group label={<Pick label="Sound" options={SOUNDS} value={pad?.sound ?? ''} onChange={choose} />}>
         <Switch label="Mute" on={true} off={false} {...bind('muted', false)} />
       </Group>
-      <Group label={<Pick label="Mixer" options={places} value={channel ?? ''} disabled={!pad} onChange={send} />} />
+      <Group label={<Pick label="Mixer" options={places} value={channel ?? ''} disabled={!pad} onChange={send} />}>
+        <Pick label="Repeats after" options={lengths} value={cycle} disabled={!pad} onChange={repeat} />
+      </Group>
       <div className="inst-kit-dials">
         <Group>
           <Dial size="l" label="Volume" min={0} max={2} unit={U.gainDb} {...bind('gain', 1)} />

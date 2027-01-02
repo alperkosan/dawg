@@ -1,4 +1,5 @@
 import { noteNameToMidi } from '@/utils/noteUtils';
+import { withRepeats } from '@/lib/audio/rowCycles';
 import { shownLength } from './noteShape.js';
 
 /** The keys a step sequencer hit is written on */
@@ -57,4 +58,15 @@ export function isInView(note, { visibleSteps, visibleKeys }, stepWidth) {
     return key >= visibleKeys.startKey && key <= visibleKeys.endKey
         && note.startTime < visibleSteps.endStep
         && note.startTime + shownLength(note, stepWidth) > visibleSteps.startStep;
+}
+
+/** The repeats of a row that has a length of its own in this pattern, as far as the pattern goes. */
+export function repeatsOf(pattern, instruments, current, trackColors) {
+    const period = pattern?.settings?.cycles && withRepeats(pattern, instruments).period;
+    if (!period || !current) return [];
+    const notes = withRepeats(pattern, instruments).data[current.id]?.filter((note) => note?.repeat && !note.isMuted && (note.startTime ?? note.time) < period) || [];
+    return notes.length ? [{
+        id: `${current.id}:repeats`, color: trackColors?.[current.mixerTrackId] || current.color || null,
+        notes: notes.map((note) => ({ startTime: note.startTime ?? note.time, pitch: pitchOf(note), length: note.length ?? durationSteps(note.duration), visualLength: note.visualLength ?? undefined }))
+    }] : [];
 }

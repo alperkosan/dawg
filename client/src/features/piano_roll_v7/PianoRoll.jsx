@@ -35,7 +35,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { getToolManager, TOOL_TYPES, TOOL_SHORTCUTS } from './lib/tools/PianoRollToolManager';
 import { getCommandStack, ReplaceCommand, SetLoopCommand } from './lib/tools/CommandStack';
 import { loadPianoRollPrefs, savePianoRollPrefs } from './lib/pianoRollPrefs';
-import { ghostChannels } from './utils/ghostNotes';
+import { ghostChannels, repeatsOf } from './utils/ghostNotes';
 import { useLocale } from '@/store/useLocaleStore';
 import { useRollTouch } from './hooks/useRollTouch';
 import { useCompactStudio } from '@/hooks/useCompactStudio';
@@ -395,10 +395,12 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         Object.fromEntries((state.mixerTracks || []).map(track => [track.id, track.color]))
     ));
     const patternData = patterns?.[activePatternId]?.data;
-    const ghosts = useMemo(
-        () => (showGhostNotes ? ghostChannels(patternData, instruments, currentInstrument?.id, mutedTracks, trackColors) : []),
-        [showGhostNotes, patternData, instruments, currentInstrument?.id, mutedTracks, trackColors]
-    );
+    // and, behind them as well, what this one repeats by itself (lib/audio/rowCycles)
+    const openPattern = patterns?.[activePatternId];
+    const ghosts = useMemo(() => {
+        const own = repeatsOf(openPattern, instruments, currentInstrument, trackColors);
+        return [...own, ...(showGhostNotes ? ghostChannels(patternData, instruments, currentInstrument?.id, mutedTracks, trackColors) : [])];
+    }, [showGhostNotes, openPattern, patternData, instruments, currentInstrument, mutedTracks, trackColors]);
     useEffect(() => markBackgroundDirty(), [ghosts, markBackgroundDirty]);
 
     // Compute per-instrument note counts for Instrument Switcher dropdown

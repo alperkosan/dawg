@@ -681,6 +681,9 @@ export class ContinuousScheduler {
         const loopLength = loopEndTick - loopStartTick;
 
         if (!pattern.data) return notes;
+        // Rows with a length of their own go on over the end of the pattern, unless a part of it is looped by hand
+        const { period } = pattern, goesOn = loopEnabled && period && loopStartTick === 0 && Math.abs(loopLength - period * this.transport.ticksPerStep) < 1e-6;
+        const loopAfter = goesOn ? patternSteps(pattern) * this.transport.ticksPerStep : loopLength;
 
         if (this._isVerbose() && this.stats.tickCount % 100 === 0) {
             const instrumentCount = Object.keys(pattern.data).length;
@@ -710,10 +713,11 @@ export class ContinuousScheduler {
                 // Get note step position (time = step position)
                 const noteStep = note.startTime ?? note.time ?? note.step ?? 0;
                 const noteStepTick = noteStep * this.transport.ticksPerStep;
+                if (period && !goesOn && noteStep >= period) return;
 
                 // Compute all occurrences of this note in continuous tick window
                 const occurrences = loopEnabled
-                    ? this._computeNoteOccurrencesLooping(noteStepTick, startTick, endTick, loopStartTick, loopLength)
+                    ? this._computeNoteOccurrencesLooping(noteStepTick, startTick, endTick, loopStartTick, loopAfter)
                     : this._computeNoteOccurrencesLinear(noteStepTick, startTick, endTick);
 
                 // Convert each occurrence to sample-accurate AudioContext time (zero rAF jitter!)

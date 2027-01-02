@@ -15,6 +15,8 @@ const PAD_Y_OFFSET = Math.round((ROW_HEIGHT - PAD_HEIGHT) / 2);
 const PAD_INSET_X = 1;
 const PAD_WIDTH = STEP_WIDTH - PAD_INSET_X * 2;
 const PAD_RADIUS = 3;
+/** What repeats by itself stands back behind what was written */
+const REPEATED = 0.45;
 /** From this velocity a pad is full; quieter hits stand lower in it, louder ones get a bright cap */
 const FULL_VELOCITY = 100;
 
@@ -217,7 +219,17 @@ function drawHardwareStepPads(ctx, state, bounds, styles) {
 
       traceRoundedRect(ctx, padX, padY, PAD_WIDTH, PAD_HEIGHT, PAD_RADIUS);
       ctx.fillStyle = isEvenBeat ? beatEvenFill : beatOddFill;
+      ctx.globalAlpha = instrument.cycle && step >= instrument.cycle ? REPEATED : 1;
       ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // Where a row with a length of its own begins again
+    if (instrument.cycle) {
+      const ends = [];
+      for (let step = instrument.cycle; step < endStep; step += instrument.cycle) ends.push(step * STEP_WIDTH - scrollX - 1);
+      ctx.fillStyle = instrument.color || styles.accentCool;
+      ends.forEach((x, i) => { ctx.globalAlpha = i ? 0.35 : 0.9; ctx.fillRect(x, padY - 2, 2, PAD_HEIGHT + 4); });
+      ctx.globalAlpha = 1;
     }
   }
 }
@@ -262,6 +274,7 @@ function drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewp
     const padX = snap(place * STEP_WIDTH - scrollX + PAD_INSET_X, scale);
     const width = Math.min(PAD_WIDTH, Math.max(4, (next - place) * STEP_WIDTH - PAD_INSET_X * 2));
     if (padX + width < 0 || padX > viewportWidth) continue;
+    ctx.globalAlpha = (isMuted ? 0.42 : 1) * (note.repeat ? REPEATED : 1);
 
     // What a quiet hit leaves of its pad stays dim
     traceRoundedRect(ctx, padX, padY, width, PAD_HEIGHT, PAD_RADIUS);
@@ -374,6 +387,7 @@ function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startSte
     if (noteX + noteWidth < 0 || noteX > viewportWidth) continue;
 
     traceRoundedRect(ctx, noteX, noteY - noteHeight / 2, noteWidth, noteHeight, 1.5);
+    ctx.globalAlpha = (isMuted ? 0.42 : 1) * (note.repeat ? REPEATED : 1);
     ctx.fillStyle = note.isMuted ? withAlpha(padColor || styles.accentCool, 0.3) : padColor || styles.accentCool;
     ctx.fill();
   }

@@ -35,6 +35,7 @@ import { complete, withKeys } from './keyTracks.js';
 import { heardPattern, heardPatterns } from './swing.js';
 import { originalOf } from './effects/make-room/settings.js';
 import { inParts, patternInParts } from './padRoutes.js';
+import { onePass } from './rowCycles.js';
 import { synthLatency } from './synth/synthLatency.js';
 import { backLead, backPatch, usable } from './instruments/layer/back.js';
 import { isSynth, readPatch } from './synth/synthPatch.js';
@@ -307,7 +308,7 @@ export class RenderEngine {
 
       // 🕒 ADC PRE-CALCULATION: Determine latency before buffer creation
       patternData = complete(patternInParts(patternData));
-      patternData = heardPattern(patternData, patternData.instruments);
+      patternData = onePass(heardPattern(patternData, patternData.instruments));
       const tracks = patternData.mixerTracks || {};
       const mixerTracks = Array.isArray(tracks) ? Object.fromEntries(tracks.map(t => [t.id, t])) : tracks;
       const played = Object.keys(patternData.data || {}).map(id => patternData.instruments?.[id]).filter(Boolean);
@@ -559,7 +560,7 @@ export class RenderEngine {
       throw new Error('Arrangement is empty');
     }
 
-    patternSequence = patternSequence.map((part) => ({ ...part, patternData: heardPattern(part.patternData, part.patternData.instruments) }));
+    patternSequence = patternSequence.map((part) => ({ ...part, patternData: onePass(heardPattern(part.patternData, part.patternData.instruments)) }));
 
     // 1. Pre-sync sample rate
     this.updateSampleRate();

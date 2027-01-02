@@ -20,6 +20,8 @@ import { HearAllChannelsCommand } from '@/lib/commands/HearAllChannelsCommand';
 import { bulkKey, bulkSwitch } from '@/lib/ui/bulkSwitch';
 import { mutedOnTheWay } from '@/lib/audio/mixerRoutes';
 import { PANEL_IDS } from '@/config/constants';
+import { CYCLES, cycleOf } from '@/lib/audio/rowCycles';
+import { patternSteps } from '@/lib/automation/automationValues';
 
 const selectUpdateInstrument = (state) => state.updateInstrument;
 const selectSetActiveChannelId = (state) => state.setActiveChannelId;
@@ -171,6 +173,8 @@ const Row = ({
     setIsDeleteConfirmOpen(false);
   }, []);
 
+  const cycle = useArrangementStore((s) => cycleOf(s.patterns[s.activePatternId], instrument.id)) ?? null;
+  const period = useArrangementStore((s) => patternSteps(s.patterns[s.activePatternId]));
   const getContextMenuOptions = useCallback(() => {
     const cutItselfActive = instrument.cutItself !== undefined
       ? instrument.cutItself
@@ -213,10 +217,17 @@ const Row = ({
           { label: isTr ? 'Her 16 adımda' : 'Fill each 16 steps', action: () => handleFillPattern(16) },
         ]
       },
+      {
+        label: t('rack.cycle') + many,
+        children: [
+          { label: t('rack.cycleOff'), action: () => editing.cycle(ids, null), isActive: !cycle },
+          ...CYCLES.filter((steps) => steps < period || steps === cycle).map((steps) => ({ label: t('rack.cycleSteps', { steps }), action: () => editing.cycle(ids, steps), isActive: cycle === steps })),
+        ]
+      },
       { type: 'separator' },
       { label: isTr ? 'Enstrümanı sil' : 'Delete Instrument', action: handleDeleteRequest, danger: true },
     ];
-  }, [isTr, t, editing, onMove, instrument.id, handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type, instrument.pads]);
+  }, [isTr, t, editing, onMove, instrument.id, handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type, instrument.pads, cycle, period]);
 
   const rowClasses = [
     'instrument-row',

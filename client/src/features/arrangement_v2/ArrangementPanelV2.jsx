@@ -70,6 +70,7 @@ import { announceTimeline } from '@/features/opening/timelinePlace';
 import { knifeCuts, knifeSpan } from './knife';
 import './ArrangementPanelV2.css';
 import { ink } from '@/lib/rendering/themeInk';
+import { withRepeats } from '@/lib/audio/rowCycles';
 
 
 
@@ -725,7 +726,7 @@ export function ArrangementPanelV2() {
       let miniNotes = null;
       if (clip.type === 'pattern' && clip.patternId && livePatterns[clip.patternId]) {
         const pat = livePatterns[clip.patternId];
-        const { melody, drums } = clipNotes(pat, useInstrumentsStore.getState().instruments);
+        const { melody, drums } = clipNotes(withRepeats(pat, useInstrumentsStore.getState().instruments), useInstrumentsStore.getState().instruments);
         const rawNotes = [...melody, ...drums];
         if (rawNotes.length > 0) {
           const offset = (clip.patternOffset || 0) / 4; // steps to beats
@@ -1418,7 +1419,7 @@ export function ArrangementPanelV2() {
 
         renderAudioClip(ctx, audioBuffer, tempo, clip, box, { ...renderOptions, loadingLabel: t.canvas.loading });
       } else if (clip.type === 'pattern') {
-        const pattern = patterns[clip.patternId] || null;
+        const pattern = withRepeats(patterns[clip.patternId] || null, instruments);
         const steps = pattern?.settings?.length || pattern?.length || 64;
         renderPatternClip(ctx, clipNotes(pattern, instruments), pattern?.lengthBeats || steps / 4, clip, box, { ...renderOptions, emptyLabel: t.canvas.emptyPattern });
       } else if (clip.type === 'automation') {

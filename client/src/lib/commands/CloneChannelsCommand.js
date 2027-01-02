@@ -50,6 +50,11 @@ export class CloneChannelsCommand extends Command {
     if (held.length) setPatternData(Object.fromEntries(held.map(([id, notes]) => [id, { ...patterns[id].data, ...notes }])));
     if (this.lanes) for (const id of Object.keys(patterns)) for (const { of, instrument } of this.clones) lanes.copyLanes(id, of, id, instrument.id);
     useInstrumentsStore.setState({ instruments: [...instruments, ...added], channelOrder: order, selectedChannels: this.ids });
+    // A copied row repeats after as many steps
+    if (this.lanes) for (const [id, { settings }] of Object.entries(patterns)) {
+      const own = this.clones.filter(({ of }) => settings?.cycles?.[of]).map(({ of, instrument }) => [instrument.id, settings.cycles[of]]);
+      if (own.length) useArrangementStore.getState().setPatternCycles(id, { ...settings.cycles, ...Object.fromEntries(own) });
+    }
     for (const [patternId, channels] of held) for (const [instrumentId, notes] of Object.entries(channels)) EventBus.emit('NOTES_ADDED', { patternId, instrumentId, notes });
     usePlaybackStore.getState().updateLoopLength();
   }

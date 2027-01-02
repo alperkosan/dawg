@@ -9,6 +9,7 @@
  */
 import { padAt } from './instruments/sample/pads.js';
 import { toMidi } from './noteExpression.js';
+import { cycleWord, cycled } from './rowCycles.js';
 import { noteSteps } from '../utils/clipNotes.js';
 
 export const MOST = 0.5;
@@ -105,28 +106,30 @@ function wordOf(pattern, instruments, { amount, grid }) {
 }
 
 /**
- * The pattern as it is heard. Without any swing that is the pattern itself, and otherwise the same object as long as
- * nothing changed. A note that moved remembers the step it is written at in `written`.
+ * The pattern as it is heard: with the repeats of rows that have a length of their own (rowCycles.js) and with its swing.
+ * Without any of both that is the pattern itself, and otherwise the same object as long as nothing changed. A note that
+ * moved remembers the step it is written at in `written`.
  * @param {object|Array} instruments by id, or as a list
  */
 export function heardPattern(pattern, instruments) {
   if (!pattern?.data || pattern.swung) return pattern;
   const last = known.get(pattern);
   if (last?.instruments === instruments) return last.heard;
-  const swing = swingOf(pattern), key = wordOf(pattern, instruments, swing);
+  const swing = swingOf(pattern), swings = wordOf(pattern, instruments, swing), cycles = cycleWord(pattern);
+  const key = cycles ? `${swings}|${cycles}|${Object.keys(pattern.data).map((id) => JSON.stringify(listed(instruments, id)?.pads?.map((pad) => [pad.note, pad.keys]))).join()}` : swings;
   let heard = last?.key === key ? last.heard : pattern;
   if (key && last?.key !== key) {
-    const data = {};
-    for (const [id, notes] of Object.entries(pattern.data)) {
+    const whole = cycled(pattern, (id) => listed(instruments, id)), data = {};
+    for (const [id, notes] of Object.entries(whole.data)) {
       const amount = Array.isArray(notes) && amounts(listed(instruments, id), swing.amount);
       data[id] = !amount ? notes : notes.map((note) => {
         const by = note && amount(note);
         if (!by) return note;
         const from = placeOf(note), to = round(swung(from, by, swing.grid)), length = noteSteps(note), end = swung(from + length, by, swing.grid);
-        return Math.abs(to - from) < 1e-9 && Math.abs(end - to - length) < 1e-9 ? note : { ...moveNote(note, to, end), written: from };
+        return Math.abs(to - from) < 1e-9 && Math.abs(end - to - length) < 1e-9 ? note : { ...moveNote(note, to, end), written: note.written ?? from };
       });
     }
-    heard = { ...pattern, data, swung: true };
+    heard = { ...whole, data, swung: true };
   }
   known.set(pattern, { instruments, key, heard });
   return heard;
@@ -150,6 +153,6 @@ export function heardPatterns(patterns, instruments) {
 
 /** Every setting that moves notes in these patterns, as a word to compare. */
 export const swingWord = (patterns, instruments) => JSON.stringify([
-  patterns.map((pattern) => pattern?.settings?.swing || 0),
+  patterns.map((pattern) => [pattern?.settings?.swing || 0, cycleWord(pattern || {})]),
   instruments.filter((x) => x?.swing !== undefined).map((x) => [x.id, x.swing]),
 ]);

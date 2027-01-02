@@ -74,7 +74,7 @@ function joinedNotes(row, patterns, muted, newId, instruments) {
         const step = placeOf(note);
         for (const local of noteStarts(step, patternSteps(pattern), offset, span)) {
           const time = (clip.startTime - row[0].startTime) * 4 + local;
-          const { written: _written, ...kept } = structuredClone(note), copy = { ...kept, id: newId(), time };
+          const { written: _written, repeat: _repeat, ...kept } = structuredClone(note), copy = { ...kept, id: newId(), time };
           if ('startTime' in note) copy.startTime = time;
           if ('step' in note) copy.step = time;
           if (!muted && clip.muted) copy.isMuted = true;

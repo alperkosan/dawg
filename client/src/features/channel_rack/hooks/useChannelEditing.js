@@ -3,6 +3,7 @@ import { PANEL_IDS } from '@/config/constants';
 import commandManager from '@/lib/commands/CommandManager';
 import { CloneChannelsCommand } from '@/lib/commands/CloneChannelsCommand';
 import { RemoveChannelCommand } from '@/lib/commands/RemoveChannelCommand';
+import { SetCycleCommand } from '@/lib/commands/SetCycleCommand';
 import { ShiftStepsCommand } from '@/lib/commands/ShiftStepsCommand';
 import { canRedoFrom, canUndoFrom, redoMixerFrom, undoMixerFrom, useMixerHistory } from '@/store/mixerHistory';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
@@ -35,6 +36,10 @@ export const useChannelEditing = (moveRow, rename, showRows) => {
       copy: tell('copied'),
       cut: tell('cut'),
       clear: tell('cleared'),
+      cycle: (ids, steps) => {
+        const command = new SetCycleCommand(useArrangementStore.getState().activePatternId, ids, steps);
+        if (command.changes) commandManager.execute(command);
+      },
       shift: (ids, by) => {
         const command = new ShiftStepsCommand(useArrangementStore.getState().activePatternId, ids, by);
         if (command.channels.length) commandManager.execute(command);
