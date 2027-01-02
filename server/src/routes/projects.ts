@@ -95,6 +95,9 @@ const PreviewSchema = z.object({
   duration: z.coerce.number().positive().max(24 * 3600),
 });
 
+// Apart from the general limit: a large project that saves itself would soon use that up
+const pieces = { rateLimit: { max: 1000, timeWindow: 60_000 } };
+
 const previewKey = (projectId: string) => `project-previews/${projectId}/${projectId}-preview.wav`;
 
 /** Points the project at its freshly stored preview. ?v= gets past cached older ones. */
@@ -306,14 +309,14 @@ export async function projectRoutes(server: FastifyInstance) {
   });
 
   // A project of any size: send the pieces of its data, then create or update it with `dataUpload`
-  server.put('/data/:uploadId/chunks/:index', { preHandler: [server.authenticate] }, async (request: FastifyRequest) => {
+  server.put('/data/:uploadId/chunks/:index', { preHandler: [server.authenticate], config: pieces }, async (request: FastifyRequest) => {
     const { uploadId, index } = z.object({ uploadId: z.string().uuid(), index: z.string() }).parse(request.params);
     await savePiece(request.user.userId, uploadId, index, request.body);
     return { success: true };
   });
 
   // Preview audio, any size: send the pieces, then complete
-  server.put('/:id/preview/chunks/:index', { preHandler: [server.authenticate] }, async (request: FastifyRequest) => {
+  server.put('/:id/preview/chunks/:index', { preHandler: [server.authenticate], config: pieces }, async (request: FastifyRequest) => {
     const { id, index } = ProjectParams.extend({ index: z.string() }).parse(request.params);
     await requireOwnProject(id, request.user.userId);
     await saveChunk(`preview-${id}`, index, MAX_PREVIEW_SIZE, request.body);
